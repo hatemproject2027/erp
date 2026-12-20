@@ -7,7 +7,9 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "dev": "npm run dev --workspace apps/web"
+    "dev": "npm run dev --workspace apps/web",
+    "build": "npm run build --workspace apps/web",
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
