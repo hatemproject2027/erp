@@ -24,3 +24,20 @@ Draft line editor added for administrators: date, description, accounts and arbi
 Dashboard update: financial KPI cards, Plotly chart, five-project comparison and unified chat access for admin/owner. Added preliminary equity roll-forward and account-detail notes. Authenticated smoke test now exercises all six admin screens, and fixed sqlite3.Row option serialization discovered by that test. 44 unit cases pass. Still incomplete: indirect cash flows, closing-entry semantics, specialized operational metrics, full IFRS presentation, PDF engine/font embedding, restore workflow, role login throttling, full chart editing and consolidated eliminations. This is not a completed production ERP.
 
 Chart administration added: 4-level parent/prefix validation, category and cash-flow metadata, activation and safe deletion prevention for accounts with children or journal activity. Trial balance now displays opening debit/credit, period debit/credit and closing debit/credit separately in the UI and Excel export. 53 cases pass (includes inherited shared tests), all six authenticated admin screens pass smoke checks. Cash-flow classification metadata alone does not implement the indirect cash-flow statement.
+
+## استعادة النسخة الاحتياطية (خارج التطبيق)
+
+أداة الاستعادة لا تعمل على قاعدة الإنتاج إلا بطلب صريح. أوقف Streamlit أولًا. افحص النسخة:
+
+```powershell
+cd python_erp
+python restore_backup.py C:\Backups\haten-erp-backup.zip
+```
+
+بعد نجاح الفحص، ومع توقف جميع عمليات التطبيق التي تستخدم نفس القاعدة:
+
+```powershell
+python restore_backup.py C:\Backups\haten-erp-backup.zip --apply --server-stopped
+```
+
+ستطلب الأداة بيانات مدير محلي وتحتفظ بنسخة قبل الاستعادة في recovery بجوار مجلد البيانات. تفحص مسارات ZIP وحجم الفك وسلامة SQLite والعلاقات والمخطط والمرفقات. لم تُنفذ استعادة فعلية على بيانات المستخدم؛ اختبارات الفحص فقط ناجحة. يجب تجربة الاستعادة الكاملة على نسخة منفصلة قبل اعتمادها تشغيليًا.
