@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 from inventory_page import inventory_page
+from bookings import booking_page
 from dashboards import dashboard,consolidated_dashboard
 from journal_editor import edit_panel
 from attachments import attachments_panel
@@ -31,6 +32,7 @@ if st.sidebar.button('تسجيل الخروج'): st.session_state.clear();st.rer
 projects=[dict(row) for row in db.execute('SELECT id,name FROM projects'+(' WHERE id=?' if user['role']=='manager' else ''),(user['project_id'],) if user['role']=='manager' else ()).fetchall()]
 project=st.sidebar.selectbox('المشروع',projects,format_func=lambda p:p['name'])['id']
 pages=['لوحة القيادة','قيود اليومية','المخزون']+([] if user['role']=='manager' else ['التقارير المالية','ملخص المشروعات'])+(['إعدادات البرنامج'] if user['role']=='admin' else [])
+if project in (4,5):pages.append('الحجوزات')
 page=st.sidebar.radio('التنقل',pages)
 entries=list_entries(db,user['id'],project)
 if page=='ملخص المشروعات':
@@ -46,6 +48,8 @@ elif page=='إعدادات البرنامج':
     settings_page(db,user)
 elif page=='التقارير المالية':
     financial_statements_page(db,user,project)
+elif page=='الحجوزات':
+    booking_page(db,user,project)
 elif page=='المخزون':
     inventory_page(db,user,project)
 elif page=='قيود اليومية':
