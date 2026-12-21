@@ -1,4 +1,4 @@
-﻿from auth import authorize,hash_password
+from auth import authorize,hash_password
 import json
 
 def save_user(db,actor,username,role,project,password='',active=True):
@@ -22,13 +22,13 @@ def settings_page(db,user):
         st.dataframe(pd.DataFrame([dict(r) for r in db.execute('SELECT id,username,role,project_id,active FROM users')]),hide_index=True)
         with st.form('users'):
             name=st.text_input('اسم المستخدم');password=st.text_input('كلمة المرور الجديدة (اتركها فارغة للإبقاء عليها)',type='password')
-            role=st.selectbox('الدور',['manager','admin','owner']);projects=db.execute('SELECT * FROM projects').fetchall()
+            role=st.selectbox('الدور',['manager','admin','owner']);projects=[dict(row) for row in db.execute('SELECT * FROM projects').fetchall()]
             project=st.selectbox('مشروع المدير',projects,format_func=lambda p:p['name'])['id'];active=st.checkbox('حساب فعال',True)
             if st.form_submit_button('حفظ المستخدم'):
                 try:save_user(db,user['id'],name,role,project,password,active);st.rerun()
                 except (ValueError,PermissionError) as exc:st.error(str(exc))
     with tabs[1]:
-        projects=db.execute('SELECT * FROM projects').fetchall();p=st.selectbox('المشروع',projects,format_func=lambda x:x['name'])
+        projects=[dict(row) for row in db.execute('SELECT * FROM projects').fetchall()];p=st.selectbox('المشروع',projects,format_func=lambda x:x['name'])
         with st.form('project_settings'):
             name=st.text_input('اسم المشروع',p['name']);budget=st.text_input('الموازنة بالجنيه',str(p['budget_cents']//100));lock=st.text_input('تاريخ الإقفال YYYY-MM-DD (فارغ لفتح الفترة)',p['lock_date'] or '')
             if st.form_submit_button('حفظ الإعدادات'):

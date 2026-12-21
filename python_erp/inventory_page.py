@@ -1,4 +1,4 @@
-﻿import streamlit as st
+import streamlit as st
 import pandas as pd
 from auth import authorize
 from inventory_engine import list_items,add_item,quantity,issue_cost
@@ -17,7 +17,7 @@ def inventory_page(db,user,project):
                     try:add_item(db,user['id'],project,name,unit);st.rerun()
                     except (ValueError,PermissionError) as exc:st.error(str(exc))
     if user['role']=='owner' or not items:return
-    accounts=db.execute('SELECT id,code,name FROM accounts WHERE level=4 AND active=1 ORDER BY code').fetchall()
+    accounts=[dict(row) for row in db.execute('SELECT id,code,name FROM accounts WHERE level=4 AND active=1 ORDER BY code').fetchall()]
     with st.form('stock_move'):
         item=st.selectbox('الصنف',items,format_func=lambda x:x['name'])
         direction=st.selectbox('الحركة',['in','out'],format_func=lambda x:'وارد مخزني' if x=='in' else 'صرف بالتكلفة')

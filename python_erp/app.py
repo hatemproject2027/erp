@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 from inventory_page import inventory_page
+from dashboards import dashboard,consolidated_dashboard
 from journal_editor import edit_panel
 from attachments import attachments_panel
 from chat_system import chat_panel
@@ -27,12 +28,15 @@ if 'actor' not in st.session_state:
 try: user=current_user(db,st.session_state.actor)
 except PermissionError: st.session_state.clear();st.rerun()
 if st.sidebar.button('تسجيل الخروج'): st.session_state.clear();st.rerun()
-projects=db.execute('SELECT id,name FROM projects'+(' WHERE id=?' if user['role']=='manager' else ''),(user['project_id'],) if user['role']=='manager' else ()).fetchall()
+projects=[dict(row) for row in db.execute('SELECT id,name FROM projects'+(' WHERE id=?' if user['role']=='manager' else ''),(user['project_id'],) if user['role']=='manager' else ()).fetchall()]
 project=st.sidebar.selectbox('المشروع',projects,format_func=lambda p:p['name'])['id']
-pages=['لوحة القيادة','قيود اليومية','المخزون']+([] if user['role']=='manager' else ['التقارير المالية'])+(['إعدادات البرنامج'] if user['role']=='admin' else [])
+pages=['لوحة القيادة','قيود اليومية','المخزون']+([] if user['role']=='manager' else ['التقارير المالية','ملخص المشروعات'])+(['إعدادات البرنامج'] if user['role']=='admin' else [])
 page=st.sidebar.radio('التنقل',pages)
 entries=list_entries(db,user['id'],project)
-if page=='لوحة القيادة':
+if page=='ملخص المشروعات':
+    consolidated_dashboard(db,user)
+elif page=='لوحة القيادة':
+    dashboard(db,user,project)
     st.subheader('لوحة القيادة')
     st.metric('القيود المرحلة',sum(e['status']=='posted' for e in entries))
     st.metric('مسودات لا تدخل التقارير',sum(e['status']=='draft' for e in entries))
@@ -47,7 +51,7 @@ elif page=='المخزون':
 elif page=='قيود اليومية':
     if user['role']!='owner':
         with st.expander('إضافة قيد جديد'):
-            accounts=db.execute('SELECT id,code,name FROM accounts WHERE level=4 AND active=1 ORDER BY code').fetchall()
+            accounts=[dict(row) for row in db.execute('SELECT id,code,name FROM accounts WHERE level=4 AND active=1 ORDER BY code').fetchall()]
             lookup={f"{a['code']} — {a['name']}":a['id'] for a in accounts}
             with st.form('entry'):
                 dt=st.date_input('التاريخ',date.today());desc=st.text_input('البيان')
@@ -66,7 +70,7 @@ elif page=='قيود اليومية':
                 try:post_entry(db,user['id'],selected['id']);st.rerun()
                 except (ValueError,PermissionError) as exc:st.error(str(exc))
 else:
-    balances=db.execute("SELECT a.code,a.name,sum(l.debit_cents) debit_cents,sum(l.credit_cents) credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.project_id=? AND e.status='posted' GROUP BY a.id ORDER BY a.code",(project,)).fetchall()
+    balances=[dict(row) for row in db.execute("SELECT a.code,a.name,sum(l.debit_cents) debit_cents,sum(l.credit_cents) credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.project_id=? AND e.status='posted' GROUP BY a.id ORDER BY a.code",(project,)).fetchall()]
     st.caption('القيم بالقروش للحفاظ على الدقة؛ واجهة التقارير التفصيلية قيد التنفيذ.')
     st.dataframe(pd.DataFrame([dict(r) for r in balances]),hide_index=True,use_container_width=True)
 if page=='قيود اليومية':
