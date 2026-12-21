@@ -7,6 +7,7 @@ await db.exec(readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
 await db.exec(readFileSync('supabase/migrations/202612210002_reports.sql','utf8').replace(/^\uFEFF/,''));
 await db.exec(readFileSync('supabase/migrations/202612210003_journal_workflow.sql','utf8').replace(/^\uFEFF/,''));
 await db.exec(readFileSync('supabase/migrations/202612210004_user_permissions.sql','utf8').replace(/^\uFEFF/,''));
+await db.exec(readFileSync('supabase/migrations/202612210005_project_chat.sql','utf8').replace(/^\uFEFF/,''));
 const uid='10000000-0000-4000-8000-000000000001', pid='00000000-0000-4000-8000-000000000001', eid='20000000-0000-4000-8000-000000000001';
 await db.exec(`insert into auth.users values('${uid}'); insert into public.user_project_roles values('${uid}','${pid}','accountant'); set role authenticated; select set_config('request.jwt.claim.sub','${uid}',false);`);
 let checks=0;
@@ -61,7 +62,13 @@ await db.exec(`select set_config('request.jwt.claim.sub','${second}',false)`);
 assert((await db.query('select * from public.projects')).rows.length===1,'Assigned projects enforce isolation');
 await rejected('select public.save_journal($1,$2,$3,$4,$5::jsonb)',[pid,'20000000-0000-4000-8000-000000000010','2027-02-01','Denied by checkbox',JSON.stringify(lines)],'Unchecked draft permission blocks direct RPC');
 console.log(`${checks} complete database checks passed`);
+const chat=await db.query('select public.send_project_message($1,$2) id',[pid,'Project message']);
+assert(!!chat.rows[0].id,'Assigned user can send project chat');
+await rejected('select public.send_project_message($1,$2)',['00000000-0000-4000-8000-000000000002','No access'],'Chat cross-project write denied');
+assert((await db.query('select sender_role from public.chat_messages where id=$1',[chat.rows[0].id])).rows[0].sender_role==='accountant','Chat role derived on server');
+console.log(`${checks} final checks including project chat passed`);
 await db.close();
+
 
 
 
