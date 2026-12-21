@@ -11,7 +11,7 @@ from settings_page import settings_page
 from financial_statements import financial_statements_page
 from datetime import date
 from database import connect,initialize
-from auth import login,current_user
+from auth import login,current_user,change_password
 from accounting_engine import save_entry,post_entry,list_entries,manage_entry
 st.set_page_config(page_title='Haten ERP System',layout='wide')
 st.markdown('<style>html,body,[data-testid="stAppViewContainer"]{direction:rtl}h1,h2,h3,p,label{text-align:right}</style>',unsafe_allow_html=True)
@@ -29,6 +29,16 @@ if 'actor' not in st.session_state:
     st.stop()
 try: user=current_user(db,st.session_state.actor)
 except PermissionError: st.session_state.clear();st.rerun()
+with st.sidebar.expander('تغيير كلمة المرور'):
+    with st.form('change_password'):
+        old=st.text_input('كلمة المرور الحالية',type='password')
+        new=st.text_input('كلمة المرور الجديدة (12 حرفًا على الأقل)',type='password')
+        confirmation=st.text_input('تأكيد كلمة المرور',type='password')
+        if st.form_submit_button('تغيير'):
+            try:
+                if new!=confirmation:raise ValueError('كلمتا المرور غير متطابقتين')
+                change_password(db,user['id'],old,new);st.success('تم تغيير كلمة المرور')
+            except ValueError as exc:st.error(str(exc))
 if st.sidebar.button('تسجيل الخروج'): st.session_state.clear();st.rerun()
 projects=[dict(row) for row in db.execute('SELECT id,name FROM projects'+(' WHERE id=?' if user['role']=='manager' else ''),(user['project_id'],) if user['role']=='manager' else ()).fetchall()]
 project=st.sidebar.selectbox('المشروع',projects,format_func=lambda p:p['name'])['id']

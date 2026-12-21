@@ -28,3 +28,11 @@ def authorize(db,actor,project=None,action='read'):
     if user['role']=='owner' and action in ('read','report','chat'): return user
     if user['role']=='manager' and project==user['project_id'] and action in ('read','create','post','chat'): return user
     raise PermissionError('لا تملك صلاحية هذه العملية')
+
+def change_password(db,actor,old_password,new_password):
+    user=current_user(db,actor)
+    if not verify_password(old_password,user['password_hash']):raise ValueError('كلمة المرور الحالية غير صحيحة')
+    digest=hash_password(new_password)
+    with db:
+        db.execute('UPDATE users SET password_hash=? WHERE id=?',(digest,actor))
+        db.execute('INSERT INTO audit_log(actor,action,entity_id) VALUES(?,?,?)',(actor,'change_own_password',actor))
