@@ -26,7 +26,7 @@ def financial_statements_page(db,user,project):
     def total(category,field):return sum(r[field] for r in rows if r['category']==category)
     def movement(category):return total(category,'debit')-total(category,'credit')
     revenue=-movement('revenue');expenses=movement('expense');profit=revenue-expenses;oci=-movement('oci')
-    tabs=st.tabs(['ميزان المراجعة','الدخل','الدخل الشامل','المركز المالي','الأستاذ','التغير في حقوق الملكية','الإيضاحات'])
+    tabs=st.tabs(['ميزان المراجعة','الدخل','الدخل الشامل','المركز المالي','الأستاذ','التغير في حقوق الملكية','الإيضاحات','التحليل المالي'])
     with tabs[0]:
         display_rows=[]
         for r in rows:
@@ -34,7 +34,7 @@ def financial_statements_page(db,user,project):
         frame=pd.DataFrame(display_rows);st.dataframe(frame,hide_index=True);st.caption('كل القيم بالقروش؛ لا تُستخدم أرقام عشرية عائمة في الحسابات.')
         st.write('فرق الميزان:',sum(r['closing'] for r in rows));export_controls('ميزان المراجعة',display_rows)
     with tabs[1]:
-        values=[{'البند':'الإيرادات','قروش':revenue},{'البند':'المصروفات والتكاليف','قروش':expenses},{'البند':'صافي الربح','قروش':profit}];st.dataframe(values);export_controls('قائمة الدخل',values)
+        values=income_breakdown(rows);st.dataframe(values);export_controls('قائمة الدخل',values)
     with tabs[2]:
         values=[{'البند':'صافي الربح','قروش':profit},{'البند':'الدخل الشامل الآخر','قروش':oci},{'البند':'إجمالي الدخل الشامل','قروش':profit+oci}];st.dataframe(values);export_controls('الدخل الشامل',values)
     with tabs[3]:
@@ -58,3 +58,29 @@ def financial_statements_page(db,user,project):
         st.subheader('تفصيل أرصدة الحسابات')
         st.dataframe(rows,hide_index=True);export_controls('الإيضاحات',rows)
         st.caption('لم تُنفذ أعمار الديون أو الإهلاك الدوري بعد لعدم اكتمال بيانات الاستحقاق وسجل الأصول.')
+
+    with tabs[7]:
+        values=financial_ratios(rows)
+        st.dataframe(values,hide_index=True)
+        st.caption('الهوامش معروضة كنسب عشرية؛ القيمة الفارغة تعني أن المقام صفري أو سالب. حدود المتداول تعتمد على أكواد الدليل 15–17 و23.')
+        export_controls('التحليل المالي',values)
+
+def income_breakdown(rows):
+    def amount(prefix):
+        return sum(r['debit']-r['credit'] for r in rows if r['code'].startswith(prefix))
+    revenue=-amount('4')+amount('49')
+    cost=amount('5');selling=amount('61');finance=amount('68');tax=amount('69')
+    administrative=sum(r['debit']-r['credit'] for r in rows if r['code'].startswith('6') and not r['code'].startswith(('61','68','69')))
+    other=-amount('49');gross=revenue-cost;operating=gross-selling-administrative+other;before_tax=operating-finance
+    return [{'البند':'إيرادات النشاط','قروش':revenue},{'البند':'تكلفة النشاط','قروش':cost},{'البند':'مجمل الربح','قروش':gross},{'البند':'مصروفات البيع والتسويق','قروش':selling},{'البند':'مصروفات إدارية وتشغيلية','قروش':administrative},{'البند':'إيرادات أخرى','قروش':other},{'البند':'الربح التشغيلي EBIT','قروش':operating},{'البند':'تكاليف التمويل','قروش':finance},{'البند':'الربح قبل الضريبة','قروش':before_tax},{'البند':'ضريبة الدخل','قروش':tax},{'البند':'صافي الربح','قروش':before_tax-tax}]
+
+def financial_ratios(rows):
+    def balance(prefix):return sum(r['closing'] for r in rows if r['code'].startswith(prefix))
+    income=income_breakdown(rows);revenue=income[0]['قروش'];gross=income[2]['قروش'];net=income[-1]['قروش']
+    assets=sum(r['closing'] for r in rows if r['category']=='asset')
+    liabilities=-sum(r['closing'] for r in rows if r['category']=='liability')
+    current=sum(balance(prefix) for prefix in ('15','16','17'));current_debt=-balance('23')
+    def ratio(n,d):
+        from decimal import Decimal
+        return None if d<=0 else str((Decimal(n)/Decimal(d)).quantize(Decimal('.0001')))
+    return [{'المؤشر':'نسبة التداول','القيمة':ratio(current,current_debt)},{'المؤشر':'هامش مجمل الربح','القيمة':ratio(gross,revenue)},{'المؤشر':'هامش صافي الربح','القيمة':ratio(net,revenue)},{'المؤشر':'الالتزامات إلى الأصول','القيمة':ratio(liabilities,assets)},{'المؤشر':'النقدية إلى الأصول','القيمة':ratio(balance('1710')+balance('1720'),assets)}]

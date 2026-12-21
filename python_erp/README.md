@@ -41,3 +41,5 @@ python restore_backup.py C:\Backups\haten-erp-backup.zip --apply --server-stoppe
 ```
 
 ستطلب الأداة بيانات مدير محلي وتحتفظ بنسخة قبل الاستعادة في recovery بجوار مجلد البيانات. تفحص مسارات ZIP وحجم الفك وسلامة SQLite والعلاقات والمخطط والمرفقات. لم تُنفذ استعادة فعلية على بيانات المستخدم؛ اختبارات الفحص فقط ناجحة. يجب تجربة الاستعادة الكاملة على نسخة منفصلة قبل اعتمادها تشغيليًا.
+
+Income statement expanded to operating revenue, cost, gross profit, selling/admin costs, other income, EBIT, finance, tax and net result. Financial analysis tab adds current ratio, gross/net margins, liabilities/assets and cash/assets using Decimal arithmetic. Undefined ratios display blank. Categories use existing account prefixes; specialized business metrics and indirect cash flow are still pending. 59 tests pass; six authenticated admin screens pass smoke checks.
