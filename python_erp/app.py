@@ -1,6 +1,7 @@
 ﻿import streamlit as st
 import pandas as pd
 from inventory_page import inventory_page
+from attachments import attachments_panel
 from chat_system import chat_panel
 from settings_page import settings_page
 from financial_statements import financial_statements_page
@@ -67,6 +68,8 @@ else:
     balances=db.execute("SELECT a.code,a.name,sum(l.debit_cents) debit_cents,sum(l.credit_cents) credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.project_id=? AND e.status='posted' GROUP BY a.id ORDER BY a.code",(project,)).fetchall()
     st.caption('القيم بالقروش للحفاظ على الدقة؛ واجهة التقارير التفصيلية قيد التنفيذ.')
     st.dataframe(pd.DataFrame([dict(r) for r in balances]),hide_index=True,use_container_width=True)
+if page=='قيود اليومية':attachments_panel(db,user,entries)
 db.close()
+
 
 

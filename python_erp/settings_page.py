@@ -17,7 +17,7 @@ def settings_page(db,user):
     import streamlit as st
     import pandas as pd
     authorize(db,user['id'],action='settings')
-    tabs=st.tabs(['المستخدمون','المشروعات والإقفال','سجل التدقيق'])
+    tabs=st.tabs(['المستخدمون','المشروعات والإقفال','سجل التدقيق','النسخ الاحتياطي'])
     with tabs[0]:
         st.dataframe(pd.DataFrame([dict(r) for r in db.execute('SELECT id,username,role,project_id,active FROM users')]),hide_index=True)
         with st.form('users'):
@@ -43,3 +43,11 @@ def settings_page(db,user):
                     st.success('تم الحفظ')
                 except ValueError as exc:st.error(str(exc))
     with tabs[2]:st.dataframe(pd.DataFrame([dict(r) for r in db.execute('SELECT * FROM audit_log ORDER BY id DESC LIMIT 500')]),hide_index=True)
+    with tabs[3]:
+        from backup import create_backup
+        st.info('النسخة تضم لقطة SQLite متسقة وجميع المرفقات المسجلة. خزّنها في مكان آمن.')
+        if st.button('تجهيز نسخة احتياطية'):
+            try:
+                content=create_backup(db,user['id'])
+                st.download_button('تنزيل قاعدة البيانات والمرفقات ZIP',content,file_name='haten-erp-backup.zip',mime='application/zip')
+            except (ValueError,OSError,PermissionError) as exc:st.error(str(exc))
