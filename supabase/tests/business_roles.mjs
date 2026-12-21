@@ -73,7 +73,18 @@ if(summary.rows.length!==5)throw Error('Owner group visibility');n++;
 if(summary.rows.find(r=>r.project_id===p).budget!=='123456.78')throw Error('Group budget precision');n++;
 await db.exec(`reset role;delete from public.headquarters_users;insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;`);
 await denied('select * from public.group_project_summary()',[]);
-console.log(n+' final checks including group summary passed');await db.close();
+console.log(n+' final checks including group summary passed');await denied('select * from public.report_lines_v2($1,$2)',[p,'2026-12-31']);
+await db.exec(`reset role;delete from public.user_project_roles;insert into public.headquarters_users values('${uid}','finance');set role authenticated;`);
+const openingProject='00000000-0000-4000-8000-000000000002',openingId='60000000-0000-4000-8000-000000000001';
+const oa=(await db.query('select id,code from public.accounts where project_id=$1',[openingProject])).rows;const oid=c=>oa.find(a=>a.code===c).id;
+const ol=[{account_id:oid('1710'),debit:'100',credit:'0'},{account_id:oid('3110'),debit:'0',credit:'100'}];
+await db.query('select public.save_opening_journal($1,$2,$3,$4,$5::jsonb)',[openingProject,openingId,'2026-01-01','Opening balances',JSON.stringify(ol)]);
+await db.query('select public.journal_action($1,$2)',[openingId,'post']);
+const openingReport=await db.query('select * from public.report_lines_v2($1,$2)',[openingProject,'2026-12-31']);
+if(openingReport.rows.length!==2||!openingReport.rows.every(r=>r.is_opening))throw Error('Opening flag missing');n++;
+await denied('select public.save_opening_journal($1,$2,$3,$4,$5::jsonb)',[openingProject,'60000000-0000-4000-8000-000000000002','2026-01-01','Invalid revenue opening',JSON.stringify([{account_id:oid('1710'),debit:'100',credit:'0'},{account_id:oid('4110'),debit:'0',credit:'100'}])]);
+console.log(n+' checks including opening balances passed');await db.close();
+
 
 
 
