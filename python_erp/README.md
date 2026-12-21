@@ -10,3 +10,5 @@ Implemented: SQLite schema, 4-level starter chart, PBKDF2-SHA256 password hashin
 Incomplete: inventory weighted-average operations, attachments, chat, admin settings, full statements, reports/printing and migration of existing data. SQLite must remain server-side; it has no PostgreSQL RLS. Do not expose database files or use this incomplete version for production accounting.
 
 Cloudflare static Workers cannot host this Streamlit/SQLite service. Deploy the Docker service on a persistent server with the /data volume. The old frontend is still deployed until replaced separately.
+
+Inventory update: item setup, receipt/issue drafts, weighted-average costing and atomic posting implemented. Changed issue costs require a new draft. Sales/rental workflow and inventory unposting remain pending. Local Streamlit URL: http://127.0.0.1:8501. Create a local administrator with bootstrap_admin.py; Supabase accounts are not imported.

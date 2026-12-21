@@ -12,7 +12,7 @@ def cents(value):
         return result
     except InvalidOperation as exc: raise ValueError('مبلغ غير صالح') from exc
 
-def save_entry(db,actor,project,entry_date,description,lines,opening=False):
+def save_entry(db,actor,project,entry_date,description,lines,opening=False,stock=None):
     authorize(db,actor,project,'create');date.fromisoformat(entry_date)
     if not description.strip() or len(lines)<2: raise ValueError('البيان وطرفا القيد مطلوبان')
     values=[(int(l['account_id']),cents(l['debit']),cents(l['credit'])) for l in lines]
@@ -26,6 +26,11 @@ def save_entry(db,actor,project,entry_date,description,lines,opening=False):
             if not db.execute('SELECT id FROM accounts WHERE id=? AND level=4 AND active=1',(a,)).fetchone(): raise ValueError('حساب غير صالح')
         entry=db.execute('INSERT INTO journal_entries(project_id,date,description,created_by,opening) VALUES(?,?,?,?,?)',(project,entry_date,description,actor,int(opening))).lastrowid
         db.executemany('INSERT INTO journal_lines(entry_id,account_id,debit_cents,credit_cents) VALUES(?,?,?,?)',[(entry,*v) for v in values])
+        if stock:
+            item=db.execute('SELECT id FROM inventory_items WHERE id=? AND project_id=?',(stock['item_id'],project)).fetchone()
+            if not item:raise ValueError('الصنف لا يتبع المشروع')
+            if stock['value_cents']!=sum(d for _,d,c in values):raise ValueError('قيمة المخزون لا تطابق القيد')
+            db.execute('INSERT INTO inventory_intents(entry_id,item_id,direction,quantity_milli,value_cents) VALUES(?,?,?,?,?)',(entry,stock['item_id'],stock['direction'],stock['quantity_milli'],stock['value_cents']))
         db.execute('INSERT INTO audit_log(actor,action,entity_id,after_data) VALUES(?,?,?,?)',(actor,'create_entry',entry,json.dumps(lines)))
     return entry
 
@@ -40,6 +45,8 @@ def post_entry(db,actor,entry):
         if e['status']!='draft': raise ValueError('القيد ليس مسودة')
         n,d,c=db.execute('SELECT count(*),sum(debit_cents),sum(credit_cents) FROM journal_lines WHERE entry_id=?',(entry,)).fetchone()
         if n<2 or d!=c or not d: raise ValueError('قيد غير متزن')
+        from inventory_engine import apply_stock
+        apply_stock(db,e)
         number=db.execute('SELECT coalesce(max(entry_no),0)+1 FROM journal_entries WHERE project_id=?',(e['project_id'],)).fetchone()[0]
         db.execute("UPDATE journal_entries SET status='posted',entry_no=?,version=version+1 WHERE id=?",(number,entry))
         db.execute('INSERT INTO audit_log(actor,action,entity_id) VALUES(?,?,?)',(actor,'post_entry',entry))
@@ -47,3 +54,4 @@ def post_entry(db,actor,entry):
 def list_entries(db,actor,project):
     authorize(db,actor,project)
     return [dict(r) for r in db.execute("SELECT * FROM journal_entries WHERE project_id=? AND status<>'deleted' ORDER BY date DESC,id DESC",(project,))]
+

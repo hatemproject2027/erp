@@ -12,3 +12,4 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS inventory_movements(id INTEGER PRIMARY KEY,project_id INTEGER NOT NULL REFERENCES projects(id),item_id INTEGER NOT NULL REFERENCES inventory_items(id),entry_id INTEGER REFERENCES journal_entries(id),quantity_milli INTEGER NOT NULL,value_cents INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS journal_project_date ON journal_entries(project_id,date,status);
 CREATE INDEX IF NOT EXISTS chat_project ON chat_messages(project_id,timestamp);
+CREATE TABLE IF NOT EXISTS inventory_intents(entry_id INTEGER PRIMARY KEY REFERENCES journal_entries(id),item_id INTEGER NOT NULL REFERENCES inventory_items(id),direction TEXT NOT NULL CHECK(direction IN ('in','out')),quantity_milli INTEGER NOT NULL CHECK(quantity_milli>0),value_cents INTEGER NOT NULL CHECK(value_cents>0));
