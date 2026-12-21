@@ -63,7 +63,13 @@ const doc=(await db.query('select public.register_document($1,$2,$3,$4,$5) id',[
 if(!(await db.query('select public.can_read_document($1) ok',[path])).rows[0].ok)throw Error('Document not readable');n++;
 await db.query('select public.remove_document($1)',[doc]);
 if((await db.query('select public.can_read_document($1) ok',[path])).rows[0].ok)throw Error('Removed document still readable');n++;
-console.log(n+' checks including document authorization passed');await db.close();
+console.log(n+' checks including document authorization passed');await db.query('select public.configure_project($1,$2,$3,$4)',[p,'مشروع محدث','123456.78','2026-12-31']);
+if((await db.query('select budget from public.project_configuration where id=$1',[p])).rows[0].budget!=='123456.78')throw Error('Budget precision lost');n++;
+await denied('select public.save_journal($1,$2,$3,$4,$5::jsonb)',[p,'90000000-0000-4000-8000-000000000001','2026-12-21','Locked entry',lines]);
+await db.exec(`reset role;update public.headquarters_users set role='owner' where user_id='${uid}';set role authenticated;`);
+await denied('select public.configure_project($1,$2,$3,$4)',[p,'Denied','0',null]);
+console.log(n+' checks including project configuration passed');await db.close();
+
 
 
 
