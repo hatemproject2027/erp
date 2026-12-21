@@ -1,6 +1,9 @@
 ﻿import streamlit as st
 import pandas as pd
 from inventory_page import inventory_page
+from chat_system import chat_panel
+from settings_page import settings_page
+from financial_statements import financial_statements_page
 from datetime import date
 from database import connect,initialize
 from auth import login,current_user
@@ -24,7 +27,7 @@ except PermissionError: st.session_state.clear();st.rerun()
 if st.sidebar.button('تسجيل الخروج'): st.session_state.clear();st.rerun()
 projects=db.execute('SELECT id,name FROM projects'+(' WHERE id=?' if user['role']=='manager' else ''),(user['project_id'],) if user['role']=='manager' else ()).fetchall()
 project=st.sidebar.selectbox('المشروع',projects,format_func=lambda p:p['name'])['id']
-pages=['لوحة القيادة','قيود اليومية','المخزون']+([] if user['role']=='manager' else ['ميزان المراجعة'])
+pages=['لوحة القيادة','قيود اليومية','المخزون']+([] if user['role']=='manager' else ['التقارير المالية'])+(['إعدادات البرنامج'] if user['role']=='admin' else [])
 page=st.sidebar.radio('التنقل',pages)
 entries=list_entries(db,user['id'],project)
 if page=='لوحة القيادة':
@@ -32,6 +35,11 @@ if page=='لوحة القيادة':
     st.metric('القيود المرحلة',sum(e['status']=='posted' for e in entries))
     st.metric('مسودات لا تدخل التقارير',sum(e['status']=='draft' for e in entries))
     st.dataframe(pd.DataFrame(entries),hide_index=True,use_container_width=True)
+    chat_panel(db,user,project)
+elif page=='إعدادات البرنامج':
+    settings_page(db,user)
+elif page=='التقارير المالية':
+    financial_statements_page(db,user,project)
 elif page=='المخزون':
     inventory_page(db,user,project)
 elif page=='قيود اليومية':
@@ -60,4 +68,5 @@ else:
     st.caption('القيم بالقروش للحفاظ على الدقة؛ واجهة التقارير التفصيلية قيد التنفيذ.')
     st.dataframe(pd.DataFrame([dict(r) for r in balances]),hide_index=True,use_container_width=True)
 db.close()
+
 
