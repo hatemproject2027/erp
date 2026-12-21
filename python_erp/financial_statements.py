@@ -26,7 +26,7 @@ def financial_statements_page(db,user,project):
     def total(category,field):return sum(r[field] for r in rows if r['category']==category)
     def movement(category):return total(category,'debit')-total(category,'credit')
     revenue=-movement('revenue');expenses=movement('expense');profit=revenue-expenses;oci=-movement('oci')
-    tabs=st.tabs(['ميزان المراجعة','الدخل','الدخل الشامل','المركز المالي','الأستاذ','التغير في حقوق الملكية','الإيضاحات','التحليل المالي'])
+    tabs=st.tabs(['ميزان المراجعة','الدخل','الدخل الشامل','المركز المالي','الأستاذ','التغير في حقوق الملكية','الإيضاحات','التحليل المالي','التدفقات النقدية'])
     with tabs[0]:
         display_rows=[]
         for r in rows:
@@ -64,6 +64,10 @@ def financial_statements_page(db,user,project):
         st.dataframe(values,hide_index=True)
         st.caption('الهوامش معروضة كنسب عشرية؛ القيمة الفارغة تعني أن المقام صفري أو سالب. حدود المتداول تعتمد على أكواد الدليل 15–17 و23.')
         export_controls('التحليل المالي',values)
+
+    with tabs[8]:
+        from cash_flow import cash_flow_panel
+        cash_flow_panel(db,user,project,start.isoformat(),end.isoformat())
 
 def income_breakdown(rows):
     def amount(prefix):
