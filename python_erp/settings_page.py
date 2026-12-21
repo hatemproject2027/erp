@@ -17,7 +17,7 @@ def settings_page(db,user):
     import streamlit as st
     import pandas as pd
     authorize(db,user['id'],action='settings')
-    tabs=st.tabs(['المستخدمون','المشروعات والإقفال','سجل التدقيق','النسخ الاحتياطي'])
+    tabs=st.tabs(['المستخدمون','المشروعات والإقفال','سجل التدقيق','النسخ الاحتياطي','دليل الحسابات'])
     with tabs[0]:
         st.dataframe(pd.DataFrame([dict(r) for r in db.execute('SELECT id,username,role,project_id,active FROM users')]),hide_index=True)
         with st.form('users'):
@@ -51,3 +51,7 @@ def settings_page(db,user):
                 content=create_backup(db,user['id'])
                 st.download_button('تنزيل قاعدة البيانات والمرفقات ZIP',content,file_name='haten-erp-backup.zip',mime='application/zip')
             except (ValueError,OSError,PermissionError) as exc:st.error(str(exc))
+
+    with tabs[4]:
+        from chart_of_accounts import chart_panel
+        chart_panel(db,user)

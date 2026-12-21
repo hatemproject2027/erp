@@ -28,8 +28,11 @@ def financial_statements_page(db,user,project):
     revenue=-movement('revenue');expenses=movement('expense');profit=revenue-expenses;oci=-movement('oci')
     tabs=st.tabs(['ميزان المراجعة','الدخل','الدخل الشامل','المركز المالي','الأستاذ','التغير في حقوق الملكية','الإيضاحات'])
     with tabs[0]:
-        frame=pd.DataFrame(rows);st.dataframe(frame,hide_index=True);st.caption('كل القيم بالقروش؛ لا تُستخدم أرقام عشرية عائمة في الحسابات.')
-        st.write('فرق الميزان:',sum(r['closing'] for r in rows));export_controls('ميزان المراجعة',rows)
+        display_rows=[]
+        for r in rows:
+            display_rows.append({'الكود':r['code'],'الحساب':r['name'],'افتتاحي مدين':max(r['opening'],0),'افتتاحي دائن':max(-r['opening'],0),'حركة مدين':r['debit'],'حركة دائن':r['credit'],'ختامي مدين':max(r['closing'],0),'ختامي دائن':max(-r['closing'],0)})
+        frame=pd.DataFrame(display_rows);st.dataframe(frame,hide_index=True);st.caption('كل القيم بالقروش؛ لا تُستخدم أرقام عشرية عائمة في الحسابات.')
+        st.write('فرق الميزان:',sum(r['closing'] for r in rows));export_controls('ميزان المراجعة',display_rows)
     with tabs[1]:
         values=[{'البند':'الإيرادات','قروش':revenue},{'البند':'المصروفات والتكاليف','قروش':expenses},{'البند':'صافي الربح','قروش':profit}];st.dataframe(values);export_controls('قائمة الدخل',values)
     with tabs[2]:
