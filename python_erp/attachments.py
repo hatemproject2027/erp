@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 import secrets,json
 from auth import authorize
 from database import DATA
@@ -62,5 +62,22 @@ def attachments_panel(db,user,entries):
             with st.expander(name):
                 if Path(name).suffix.lower() in ('.png','.jpg','.jpeg'):st.image(content)
                 else:st.caption('نزّل PDF لمعاينته في قارئ المستندات.')
+                if user['role']=='admin':
+                    confirmed=st.checkbox('تأكيد إزالة المرفق',key=f"remove_confirm_{attachment['id']}")
+                    if st.button('إزالة',disabled=not confirmed,key=f"remove_{attachment['id']}"):
+                        try:delete_attachment(db,user['id'],attachment['id']);st.rerun()
+                        except (ValueError,PermissionError) as exc:st.error(str(exc))
                 st.download_button('تنزيل',content,file_name=name,key=f"attachment_{attachment['id']}")
         except OSError:st.warning('الملف غير موجود على الخادم؛ راجع النسخ الاحتياطية.')
+
+def delete_attachment(db,actor,attachment_id):
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        row=db.execute('SELECT * FROM journal_attachments WHERE id=?',(attachment_id,)).fetchone()
+        if not row:raise ValueError('المرفق غير موجود')
+        entry,_=entry_access(db,actor,row['entry_id'],'settings')
+        lock=db.execute('SELECT lock_date FROM projects WHERE id=?',(entry['project_id'],)).fetchone()[0]
+        if lock and entry['date']<=lock:raise ValueError('الفترة مغلقة')
+        db.execute('DELETE FROM journal_attachments WHERE id=?',(attachment_id,))
+        db.execute('INSERT INTO audit_log(actor,action,entity_id,before_data) VALUES(?,?,?,?)',(actor,'delete_attachment',attachment_id,json.dumps(dict(row))))
+    # Physical file retained for audited recovery, inaccessible through attachment APIs.

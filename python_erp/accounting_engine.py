@@ -1,4 +1,4 @@
-﻿from decimal import Decimal,InvalidOperation
+from decimal import Decimal,InvalidOperation
 from datetime import date
 import json
 from auth import authorize
@@ -47,7 +47,7 @@ def post_entry(db,actor,entry):
         if n<2 or d!=c or not d: raise ValueError('قيد غير متزن')
         from inventory_engine import apply_stock
         apply_stock(db,e)
-        number=db.execute('SELECT coalesce(max(entry_no),0)+1 FROM journal_entries WHERE project_id=?',(e['project_id'],)).fetchone()[0]
+        number=e['entry_no'] or db.execute('SELECT coalesce(max(entry_no),0)+1 FROM journal_entries WHERE project_id=?',(e['project_id'],)).fetchone()[0]
         db.execute("UPDATE journal_entries SET status='posted',entry_no=?,version=version+1 WHERE id=?",(number,entry))
         db.execute('INSERT INTO audit_log(actor,action,entity_id) VALUES(?,?,?)',(actor,'post_entry',entry))
 
@@ -55,3 +55,33 @@ def list_entries(db,actor,project):
     authorize(db,actor,project)
     return [dict(r) for r in db.execute("SELECT * FROM journal_entries WHERE project_id=? AND status<>'deleted' ORDER BY date DESC,id DESC",(project,))]
 
+
+def manage_entry(db,actor,entry_id,action,description=None,expected_version=None):
+    if action not in ('edit','delete','unpost'):raise ValueError('عملية غير صالحة')
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        entry=db.execute('SELECT * FROM journal_entries WHERE id=?',(entry_id,)).fetchone()
+        if not entry:raise ValueError('القيد غير موجود')
+        authorize(db,actor,entry['project_id'],'settings')
+        if entry['status']=='deleted':raise ValueError('القيد محذوف')
+        lock=db.execute('SELECT lock_date FROM projects WHERE id=?',(entry['project_id'],)).fetchone()[0]
+        if lock and entry['date']<=lock:raise ValueError('الفترة مغلقة')
+        if expected_version is None or entry['version']!=expected_version:raise ValueError('تعارض نسخة القيد؛ حدّث الصفحة')
+        if action=='edit':
+            if entry['status']!='draft' or not description or not description.strip():raise ValueError('التعديل لمسودة ذات بيان صحيح فقط')
+            db.execute('UPDATE journal_entries SET description=?,version=version+1 WHERE id=?',(description.strip(),entry_id))
+        else:
+            if entry['status']=='posted':
+                if action=='delete':raise ValueError('ألغِ ترحيل القيد أولًا')
+                intent=db.execute('SELECT * FROM inventory_intents WHERE entry_id=?',(entry_id,)).fetchone()
+                if intent:
+                    movement=db.execute('SELECT * FROM inventory_movements WHERE entry_id=? ORDER BY id DESC LIMIT 1',(entry_id,)).fetchone()
+                    last=db.execute('SELECT max(id) FROM inventory_movements WHERE item_id=?',(intent['item_id'],)).fetchone()[0]
+                    if not movement or last!=movement['id']:raise ValueError('ألغِ الحركات المخزنية اللاحقة أولًا لحماية متوسط التكلفة')
+                    db.execute('UPDATE inventory_items SET quantity_milli=quantity_milli-?,value_cents=value_cents-? WHERE id=?',(movement['quantity_milli'],movement['value_cents'],intent['item_id']))
+                    db.execute('DELETE FROM inventory_movements WHERE id=?',(movement['id'],))
+                db.execute("UPDATE journal_entries SET status='draft',version=version+1 WHERE id=?",(entry_id,))
+            elif action=='unpost':raise ValueError('القيد ليس مرحلًا')
+            if action=='delete':db.execute("UPDATE journal_entries SET status='deleted',version=version+1 WHERE id=?",(entry_id,))
+        after=db.execute('SELECT * FROM journal_entries WHERE id=?',(entry_id,)).fetchone()
+        db.execute('INSERT INTO audit_log(actor,action,entity_id,before_data,after_data) VALUES(?,?,?,?,?)',(actor,action,entry_id,json.dumps(dict(entry)),json.dumps(dict(after))))

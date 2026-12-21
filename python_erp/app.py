@@ -1,4 +1,4 @@
-﻿import streamlit as st
+import streamlit as st
 import pandas as pd
 from inventory_page import inventory_page
 from attachments import attachments_panel
@@ -8,7 +8,7 @@ from financial_statements import financial_statements_page
 from datetime import date
 from database import connect,initialize
 from auth import login,current_user
-from accounting_engine import save_entry,post_entry,list_entries
+from accounting_engine import save_entry,post_entry,list_entries,manage_entry
 st.set_page_config(page_title='Haten ERP System',layout='wide')
 st.markdown('<style>html,body,[data-testid="stAppViewContainer"]{direction:rtl}h1,h2,h3,p,label{text-align:right}</style>',unsafe_allow_html=True)
 st.title('Haten ERP System')
@@ -68,7 +68,18 @@ else:
     balances=db.execute("SELECT a.code,a.name,sum(l.debit_cents) debit_cents,sum(l.credit_cents) credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.project_id=? AND e.status='posted' GROUP BY a.id ORDER BY a.code",(project,)).fetchall()
     st.caption('القيم بالقروش للحفاظ على الدقة؛ واجهة التقارير التفصيلية قيد التنفيذ.')
     st.dataframe(pd.DataFrame([dict(r) for r in balances]),hide_index=True,use_container_width=True)
-if page=='قيود اليومية':attachments_panel(db,user,entries)
+if page=='قيود اليومية':
+    if user['role']=='admin' and entries:
+        with st.expander('إدارة القيد — المدير فقط'):
+            selected=st.selectbox('القيد',entries,format_func=lambda e:f"{e['id']} — {e['description']}",key='manage_entry')
+            with st.form('manage'):
+                action=st.selectbox('العملية',['edit','unpost','delete'],format_func=lambda a:{'edit':'تعديل البيان فقط','unpost':'إلغاء الترحيل','delete':'حذف المسودة'}[a])
+                description=st.text_input('البيان الجديد',selected['description'])
+                confirmed=st.checkbox('أؤكد تنفيذ العملية على القيد المختار')
+                if st.form_submit_button('تنفيذ',disabled=not confirmed):
+                    try:manage_entry(db,user['id'],selected['id'],action,description,selected['version']);st.rerun()
+                    except (ValueError,PermissionError) as exc:st.error(str(exc))
+    attachments_panel(db,user,entries)
 db.close()
 
 
