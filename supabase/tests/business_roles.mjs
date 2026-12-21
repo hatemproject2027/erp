@@ -33,5 +33,14 @@ await denied('select public.save_journal($1,$2,$3,$4,$5::jsonb,$6)',[p,s3,'2026-
 await db.exec(`reset role;delete from public.headquarters_users;insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;`);
 await denied('select public.create_inventory_item($1,$2,$3)',[p,'Denied','unit']);
 if((await db.query('select * from public.inventory_items where project_id<>$1',[p])).rows.length)throw Error('Inventory isolation');n++;
-console.log(`${n} business and inventory checks passed`);await db.close();
+console.log(`${n} business and inventory checks passed`);await db.exec(`reset role;delete from public.user_project_roles;insert into public.headquarters_users values('${uid}','finance');set role authenticated;`);
+const codes=(await db.query('select id,code from public.accounts where project_id=$1',[p])).rows;const code=c=>codes.find(a=>a.code===c).id;
+const purchase='40000000-0000-4000-8000-000000000001',sale='40000000-0000-4000-8000-000000000002';
+await db.query('select public.save_inventory_priced($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[p,purchase,item,'purchase','1','200','2026-12-21','Purchase',code('1510'),code('1710'),null]);await db.query('select public.journal_action($1,$2)',[purchase,'post']);
+await db.query('select public.save_inventory_priced($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[p,sale,item,'sale','1','300','2026-12-21','Sale',code('1510'),code('1710'),code('4110')]);
+if((await db.query('select count(*) n from public.journal_lines where entry_id=$1',[sale])).rows[0].n!==4)throw Error('Sale needs cost and revenue lines');n++;
+await db.query('select public.journal_action($1,$2)',[sale,'post']);
+if((await db.query('select sum(debit-credit)::text difference from public.journal_lines where entry_id=$1',[sale])).rows[0].difference!=='0.00')throw Error('Sale unbalanced');n++;
+if(!(await db.query('select * from public.inventory_item_card where entry_id=$1',[sale])).rows.length)throw Error('Missing item card');n++;
+console.log(n+' checks including priced purchases and sales passed');await db.close();
 
