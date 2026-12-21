@@ -10,3 +10,9 @@ dist/
 docs/*.zip
 coverage/
 
+
+__pycache__/
+*.pyc
+data/
+.venv/
+

@@ -1,0 +1,12 @@
+﻿
+# New Python/Streamlit implementation
+
+The new prompt replaces the React/Supabase requirements. Active new implementation: python_erp/. Old code is retained only for migration/reference; archive/react-supabase is the Git checkpoint. Existing remote data and Cloudflare deployments have not been deleted or migrated.
+
+Run from python_erp: pip install -r requirements.txt, python bootstrap_admin.py, streamlit run app.py. Run tests: python -m unittest discover -s tests.
+
+Implemented: SQLite schema, 4-level starter chart, PBKDF2-SHA256 password hashing, server-side role checks, strict manager project checks in entry services, balanced drafts, manager posting, fiscal-lock enforcement and basic UI.
+
+Incomplete: inventory weighted-average operations, attachments, chat, admin settings, full statements, reports/printing and migration of existing data. SQLite must remain server-side; it has no PostgreSQL RLS. Do not expose database files or use this incomplete version for production accounting.
+
+Cloudflare static Workers cannot host this Streamlit/SQLite service. Deploy the Docker service on a persistent server with the /data volume. The old frontend is still deployed until replaced separately.

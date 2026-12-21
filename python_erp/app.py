@@ -1,0 +1,59 @@
+﻿import streamlit as st
+import pandas as pd
+from datetime import date
+from database import connect,initialize
+from auth import login,current_user
+from accounting_engine import save_entry,post_entry,list_entries
+st.set_page_config(page_title='Haten ERP System',layout='wide')
+st.markdown('<style>html,body,[data-testid="stAppViewContainer"]{direction:rtl}h1,h2,h3,p,label{text-align:right}</style>',unsafe_allow_html=True)
+st.title('Haten ERP System')
+db=connect();initialize(db)
+if 'actor' not in st.session_state:
+    with st.form('login'):
+        st.subheader('تسجيل الدخول')
+        username=st.text_input('اسم المستخدم');password=st.text_input('كلمة المرور',type='password')
+        if st.form_submit_button('دخول'):
+            user=login(db,username,password)
+            if user: st.session_state.actor=user['id'];st.rerun()
+            else: st.error('بيانات الدخول غير صحيحة أو الحساب غير مفعل')
+    st.info('لإنشاء أول مدير شغّل python bootstrap_admin.py من الطرفية على الخادم.')
+    st.stop()
+try: user=current_user(db,st.session_state.actor)
+except PermissionError: st.session_state.clear();st.rerun()
+if st.sidebar.button('تسجيل الخروج'): st.session_state.clear();st.rerun()
+projects=db.execute('SELECT id,name FROM projects'+(' WHERE id=?' if user['role']=='manager' else ''),(user['project_id'],) if user['role']=='manager' else ()).fetchall()
+project=st.sidebar.selectbox('المشروع',projects,format_func=lambda p:p['name'])['id']
+pages=['لوحة القيادة','قيود اليومية']+([] if user['role']=='manager' else ['ميزان المراجعة'])
+page=st.sidebar.radio('التنقل',pages)
+entries=list_entries(db,user['id'],project)
+if page=='لوحة القيادة':
+    st.subheader('لوحة القيادة')
+    st.metric('القيود المرحلة',sum(e['status']=='posted' for e in entries))
+    st.metric('مسودات لا تدخل التقارير',sum(e['status']=='draft' for e in entries))
+    st.dataframe(pd.DataFrame(entries),hide_index=True,use_container_width=True)
+elif page=='قيود اليومية':
+    if user['role']!='owner':
+        with st.expander('إضافة قيد جديد'):
+            accounts=db.execute('SELECT id,code,name FROM accounts WHERE level=4 AND active=1 ORDER BY code').fetchall()
+            lookup={f"{a['code']} — {a['name']}":a['id'] for a in accounts}
+            with st.form('entry'):
+                dt=st.date_input('التاريخ',date.today());desc=st.text_input('البيان')
+                frame=st.data_editor(pd.DataFrame([{'الحساب':next(iter(lookup)),'مدين':'0.00','دائن':'0.00'}]*2),num_rows='dynamic',column_config={'الحساب':st.column_config.SelectboxColumn(options=list(lookup),required=True)},hide_index=True)
+                if st.form_submit_button('حفظ مسودة'):
+                    try:
+                        lines=[{'account_id':lookup[r['الحساب']],'debit':r['مدين'],'credit':r['دائن']} for _,r in frame.iterrows()]
+                        save_entry(db,user['id'],project,dt.isoformat(),desc,lines);st.success('تم الحفظ');st.rerun()
+                    except (ValueError,PermissionError) as exc:st.error(str(exc))
+    st.dataframe(pd.DataFrame(entries),hide_index=True,use_container_width=True)
+    if user['role']!='owner':
+        drafts=[e for e in entries if e['status']=='draft']
+        if drafts:
+            selected=st.selectbox('قيد للترحيل',drafts,format_func=lambda e:f"{e['id']} — {e['description']}")
+            if st.button('ترحيل'):
+                try:post_entry(db,user['id'],selected['id']);st.rerun()
+                except (ValueError,PermissionError) as exc:st.error(str(exc))
+else:
+    balances=db.execute("SELECT a.code,a.name,sum(l.debit_cents) debit_cents,sum(l.credit_cents) credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.project_id=? AND e.status='posted' GROUP BY a.id ORDER BY a.code",(project,)).fetchall()
+    st.caption('القيم بالقروش للحفاظ على الدقة؛ واجهة التقارير التفصيلية قيد التنفيذ.')
+    st.dataframe(pd.DataFrame([dict(r) for r in balances]),hide_index=True,use_container_width=True)
+db.close()

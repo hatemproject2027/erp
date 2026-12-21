@@ -1,0 +1,9 @@
+services:
+  erp:
+    build: .
+    ports:
+      - "8501:8501"
+    volumes:
+      - erp_data:/data
+volumes:
+  erp_data:

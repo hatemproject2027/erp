@@ -1,0 +1,49 @@
+﻿from decimal import Decimal,InvalidOperation
+from datetime import date
+import json
+from auth import authorize
+
+def cents(value):
+    try:
+        amount=Decimal(str(value))
+        if not amount.is_finite() or amount<0 or amount!=amount.quantize(Decimal('.01')): raise ValueError('مبلغ غير صالح')
+        result=int(amount*100)
+        if result>999999999999999999: raise ValueError('المبلغ أكبر من الحد')
+        return result
+    except InvalidOperation as exc: raise ValueError('مبلغ غير صالح') from exc
+
+def save_entry(db,actor,project,entry_date,description,lines,opening=False):
+    authorize(db,actor,project,'create');date.fromisoformat(entry_date)
+    if not description.strip() or len(lines)<2: raise ValueError('البيان وطرفا القيد مطلوبان')
+    values=[(int(l['account_id']),cents(l['debit']),cents(l['credit'])) for l in lines]
+    if any((d>0)==(c>0) for _,d,c in values) or sum(d-c for _,d,c in values)!=0: raise ValueError('القيد غير متزن')
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        lock=db.execute('SELECT lock_date FROM projects WHERE id=?',(project,)).fetchone()
+        if not lock: raise ValueError('مشروع غير موجود')
+        if lock[0] and entry_date<=lock[0]: raise ValueError('الفترة مغلقة')
+        for a,_,_ in values:
+            if not db.execute('SELECT id FROM accounts WHERE id=? AND level=4 AND active=1',(a,)).fetchone(): raise ValueError('حساب غير صالح')
+        entry=db.execute('INSERT INTO journal_entries(project_id,date,description,created_by,opening) VALUES(?,?,?,?,?)',(project,entry_date,description,actor,int(opening))).lastrowid
+        db.executemany('INSERT INTO journal_lines(entry_id,account_id,debit_cents,credit_cents) VALUES(?,?,?,?)',[(entry,*v) for v in values])
+        db.execute('INSERT INTO audit_log(actor,action,entity_id,after_data) VALUES(?,?,?,?)',(actor,'create_entry',entry,json.dumps(lines)))
+    return entry
+
+def post_entry(db,actor,entry):
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        e=db.execute('SELECT * FROM journal_entries WHERE id=?',(entry,)).fetchone()
+        if not e: raise ValueError('القيد غير موجود')
+        authorize(db,actor,e['project_id'],'post')
+        lock=db.execute('SELECT lock_date FROM projects WHERE id=?',(e['project_id'],)).fetchone()[0]
+        if lock and e['date']<=lock: raise ValueError('الفترة مغلقة')
+        if e['status']!='draft': raise ValueError('القيد ليس مسودة')
+        n,d,c=db.execute('SELECT count(*),sum(debit_cents),sum(credit_cents) FROM journal_lines WHERE entry_id=?',(entry,)).fetchone()
+        if n<2 or d!=c or not d: raise ValueError('قيد غير متزن')
+        number=db.execute('SELECT coalesce(max(entry_no),0)+1 FROM journal_entries WHERE project_id=?',(e['project_id'],)).fetchone()[0]
+        db.execute("UPDATE journal_entries SET status='posted',entry_no=?,version=version+1 WHERE id=?",(number,entry))
+        db.execute('INSERT INTO audit_log(actor,action,entity_id) VALUES(?,?,?)',(actor,'post_entry',entry))
+
+def list_entries(db,actor,project):
+    authorize(db,actor,project)
+    return [dict(r) for r in db.execute("SELECT * FROM journal_entries WHERE project_id=? AND status<>'deleted' ORDER BY date DESC,id DESC",(project,))]
