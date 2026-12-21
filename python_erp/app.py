@@ -55,11 +55,12 @@ elif page=='قيود اليومية':
             lookup={f"{a['code']} — {a['name']}":a['id'] for a in accounts}
             with st.form('entry'):
                 dt=st.date_input('التاريخ',date.today());desc=st.text_input('البيان')
+                opening=st.checkbox('قيد أرصدة أول المدة',disabled=user['role']!='admin')
                 frame=st.data_editor(pd.DataFrame([{'الحساب':next(iter(lookup)),'مدين':'0.00','دائن':'0.00'}]*2),num_rows='dynamic',column_config={'الحساب':st.column_config.SelectboxColumn(options=list(lookup),required=True)},hide_index=True)
                 if st.form_submit_button('حفظ مسودة'):
                     try:
                         lines=[{'account_id':lookup[r['الحساب']],'debit':r['مدين'],'credit':r['دائن']} for _,r in frame.iterrows()]
-                        save_entry(db,user['id'],project,dt.isoformat(),desc,lines);st.success('تم الحفظ');st.rerun()
+                        save_entry(db,user['id'],project,dt.isoformat(),desc,lines,opening=opening);st.success('تم الحفظ');st.rerun()
                     except (ValueError,PermissionError) as exc:st.error(str(exc))
     st.dataframe(pd.DataFrame(entries),hide_index=True,use_container_width=True)
     if user['role']!='owner':

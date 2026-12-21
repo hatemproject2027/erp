@@ -4,12 +4,12 @@ from datetime import date
 def trial_balance(db,actor,project,start,end):
     authorize(db,actor,project,'report');date.fromisoformat(start);date.fromisoformat(end)
     if start>end:raise ValueError('الفترة غير صالحة')
-    rows=[dict(row) for row in db.execute("SELECT a.code,a.name,a.category,e.date,l.debit_cents,l.credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.project_id=? AND e.status='posted' AND e.date<=? ORDER BY a.code,e.date,e.id",(project,end)).fetchall()]
+    rows=[dict(row) for row in db.execute("SELECT a.code,a.name,a.category,e.date,e.opening,l.debit_cents,l.credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id WHERE e.project_id=? AND e.status='posted' AND e.date<=? ORDER BY a.code,e.date,e.id",(project,end)).fetchall()]
     result={}
     for r in rows:
         item=result.setdefault(r['code'],dict(code=r['code'],name=r['name'],category=r['category'],opening=0,debit=0,credit=0,closing=0))
         net=r['debit_cents']-r['credit_cents']
-        if r['date']<start:item['opening']+=net
+        if r['date']<start or r['opening']:item['opening']+=net
         else:item['debit']+=r['debit_cents'];item['credit']+=r['credit_cents']
         item['closing']+=net
     return list(result.values())
@@ -42,10 +42,10 @@ def financial_statements_page(db,user,project):
         values=[{'البند':'الأصول','قروش':assets},{'البند':'الالتزامات','قروش':liabilities},{'البند':'حقوق الملكية ونتيجة النشاط','قروش':equity}];st.dataframe(values);st.write('فرق المعادلة:',assets-liabilities-equity);export_controls('المركز المالي',values)
     with tabs[4]:
         accounts=[dict(row) for row in db.execute('SELECT id,code,name FROM accounts WHERE level=4').fetchall()];a=st.selectbox('الحساب',accounts,format_func=lambda x:x['code']+' — '+x['name'])
-        lines=[dict(row) for row in db.execute("SELECT e.date,e.description,l.debit_cents,l.credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.project_id=? AND e.status='posted' AND e.date<=? AND l.account_id=? ORDER BY e.date,e.entry_no,l.id",(project,end.isoformat(),a['id'])).fetchall()]
-        running=sum(r['debit_cents']-r['credit_cents'] for r in lines if r['date']<start.isoformat());values=[{'البيان':'رصيد أول المدة','الرصيد':running}]
+        lines=[dict(row) for row in db.execute("SELECT e.date,e.description,e.opening,l.debit_cents,l.credit_cents FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.project_id=? AND e.status='posted' AND e.date<=? AND l.account_id=? ORDER BY e.date,e.entry_no,l.id",(project,end.isoformat(),a['id'])).fetchall()]
+        running=sum(r['debit_cents']-r['credit_cents'] for r in lines if r['date']<start.isoformat() or r['opening']);values=[{'البيان':'رصيد أول المدة','الرصيد':running}]
         for r in lines:
-            if r['date']>=start.isoformat():running+=r['debit_cents']-r['credit_cents'];values.append({**dict(r),'الرصيد':running})
+            if r['date']>=start.isoformat() and not r['opening']:running+=r['debit_cents']-r['credit_cents'];values.append({**dict(r),'الرصيد':running})
         st.dataframe(values);export_controls('الأستاذ',values)
 
     with tabs[5]:

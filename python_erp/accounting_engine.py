@@ -14,6 +14,7 @@ def cents(value):
 
 def save_entry(db,actor,project,entry_date,description,lines,opening=False,stock=None):
     authorize(db,actor,project,'create');date.fromisoformat(entry_date)
+    if opening:authorize(db,actor,project,'settings')
     if not description.strip() or len(lines)<2: raise ValueError('البيان وطرفا القيد مطلوبان')
     values=[(int(l['account_id']),cents(l['debit']),cents(l['credit'])) for l in lines]
     if any((d>0)==(c>0) for _,d,c in values) or sum(d-c for _,d,c in values)!=0: raise ValueError('القيد غير متزن')
@@ -24,6 +25,11 @@ def save_entry(db,actor,project,entry_date,description,lines,opening=False,stock
         if lock[0] and entry_date<=lock[0]: raise ValueError('الفترة مغلقة')
         for a,_,_ in values:
             if not db.execute('SELECT id FROM accounts WHERE id=? AND level=4 AND active=1',(a,)).fetchone(): raise ValueError('حساب غير صالح')
+        if opening:
+            for account,_,_ in values:
+                category=db.execute('SELECT category FROM accounts WHERE id=?',(account,)).fetchone()[0]
+                if category not in ('asset','liability','equity'):raise ValueError('القيد الافتتاحي يقتصر على الأصول والالتزامات وحقوق الملكية')
+            if db.execute("SELECT 1 FROM journal_entries WHERE project_id=? AND opening=0 AND status='posted' AND date<=?",(project,entry_date)).fetchone():raise ValueError('أدخل الافتتاحي قبل أول حركة مرحلة؛ راجع تاريخ البداية')
         entry=db.execute('INSERT INTO journal_entries(project_id,date,description,created_by,opening) VALUES(?,?,?,?,?)',(project,entry_date,description,actor,int(opening))).lastrowid
         db.executemany('INSERT INTO journal_lines(entry_id,account_id,debit_cents,credit_cents) VALUES(?,?,?,?)',[(entry,*v) for v in values])
         if stock:
@@ -102,6 +108,9 @@ def edit_draft_lines(db,actor,entry_id,version,entry_date,description,lines):
         if db.execute('SELECT 1 FROM inventory_intents WHERE entry_id=?',(entry_id,)).fetchone():raise ValueError('عدّل حركة المخزون بإلغاء المسودة وإنشاء حركة جديدة لضمان اتساق الكمية والتكلفة')
         for account,_,_ in values:
             if not db.execute('SELECT id FROM accounts WHERE id=? AND level=4 AND active=1',(account,)).fetchone():raise ValueError('حساب غير صالح')
+        if entry['opening']:
+            for account,_,_ in values:
+                if db.execute('SELECT category FROM accounts WHERE id=?',(account,)).fetchone()[0] not in ('asset','liability','equity'):raise ValueError('الافتتاحي لا يسمح بحسابات النتيجة')
         before=[dict(r) for r in db.execute('SELECT * FROM journal_lines WHERE entry_id=?',(entry_id,))]
         db.execute('DELETE FROM journal_lines WHERE entry_id=?',(entry_id,))
         db.executemany('INSERT INTO journal_lines(entry_id,account_id,debit_cents,credit_cents) VALUES(?,?,?,?)',[(entry_id,*v) for v in values])
