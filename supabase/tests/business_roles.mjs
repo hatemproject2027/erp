@@ -42,5 +42,14 @@ if((await db.query('select count(*) n from public.journal_lines where entry_id=$
 await db.query('select public.journal_action($1,$2)',[sale,'post']);
 if((await db.query('select sum(debit-credit)::text difference from public.journal_lines where entry_id=$1',[sale])).rows[0].difference!=='0.00')throw Error('Sale unbalanced');n++;
 if(!(await db.query('select * from public.inventory_item_card where entry_id=$1',[sale])).rows.length)throw Error('Missing item card');n++;
-console.log(n+' checks including priced purchases and sales passed');await db.close();
+console.log(n+' checks including priced purchases and sales passed');const returned='50000000-0000-4000-8000-000000000001';
+const valueBefore=(await db.query('select value from public.inventory_item_balances where id=$1',[item])).rows[0].value;
+await db.query('select public.save_full_sale_return($1,$2,$3,$4)',[returned,sale,'2026-12-22','Customer return']);
+await denied('select public.save_full_sale_return($1,$2,$3,$4)',['50000000-0000-4000-8000-000000000002',sale,'2026-12-22','Duplicate']);
+await denied('select public.journal_action($1,$2)',[sale,'unpost']);
+await db.query('select public.journal_action($1,$2)',[returned,'post']);
+if((await db.query('select value from public.inventory_item_balances where id=$1',[item])).rows[0].value!== '500.00')throw Error('Return cost restoration failed');n++;
+if((await db.query('select sum(debit-credit)::text diff from public.journal_lines where entry_id=$1',[returned])).rows[0].diff!=='0.00')throw Error('Return not balanced');n++;
+console.log(n+' checks including full sale returns passed');await db.close();
+
 
