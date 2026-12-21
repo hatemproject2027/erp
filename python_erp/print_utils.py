@@ -1,8 +1,14 @@
-﻿import io,html
+import io,html
 
 def export_controls(title,rows):
     import streamlit as st
     import pandas as pd
+    from pdf_export import create_pdf
+    try:
+        pdf=create_pdf(title,rows)
+        st.download_button('تنزيل PDF عربي',pdf,file_name=title+'.pdf',mime='application/pdf',key=title+'_pdf')
+    except (ValueError,ImportError) as exc:
+        st.warning('تصدير PDF غير متاح: '+str(exc))
     frame=pd.DataFrame(rows);output=io.BytesIO()
     # Disable automatic formula conversion for untrusted text cells.
     safe=frame.map(lambda v:"'"+v if isinstance(v,str) and v.startswith(('=','+','-','@')) else v)

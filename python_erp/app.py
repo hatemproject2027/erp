@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 from inventory_page import inventory_page
+from journal_voucher import voucher_panel
 from bookings import booking_page
 from dashboards import dashboard,consolidated_dashboard
 from journal_editor import edit_panel
@@ -90,6 +91,7 @@ if page=='قيود اليومية':
                     try:manage_entry(db,user['id'],selected['id'],action,description,selected['version']);st.rerun()
                     except (ValueError,PermissionError) as exc:st.error(str(exc))
     edit_panel(db,user,entries)
+    voucher_panel(db,user,entries)
     attachments_panel(db,user,entries)
 db.close()
 
