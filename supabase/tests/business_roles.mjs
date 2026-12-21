@@ -50,6 +50,13 @@ await denied('select public.journal_action($1,$2)',[sale,'unpost']);
 await db.query('select public.journal_action($1,$2)',[returned,'post']);
 if((await db.query('select value from public.inventory_item_balances where id=$1',[item])).rows[0].value!== '500.00')throw Error('Return cost restoration failed');n++;
 if((await db.query('select sum(debit-credit)::text diff from public.journal_lines where entry_id=$1',[returned])).rows[0].diff!=='0.00')throw Error('Return not balanced');n++;
-console.log(n+' checks including full sale returns passed');await db.close();
+console.log(n+' checks including full sale returns passed');const pitch='00000000-0000-4000-8000-000000000005';
+const resource=(await db.query('select public.create_inventory_item($1,$2,$3) id',[pitch,'ملعب 1','ساعة'])).rows[0].id;
+const booking=(await db.query('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7) id',[pitch,resource,'عميل','2026-12-21T18:00:00+02:00','2026-12-21T19:00:00+02:00','500','100'])).rows[0].id;n++;
+await denied('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[pitch,resource,'متعارض','2026-12-21T18:30:00+02:00','2026-12-21T19:30:00+02:00','500','0']);
+await db.query('select public.cancel_rental_booking($1)',[booking]);
+await db.query('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[pitch,resource,'بديل','2026-12-21T18:00:00+02:00','2026-12-21T19:00:00+02:00','500','0']);n++;
+console.log(n+' final business checks including rentals passed');await db.close();
+
 
 
