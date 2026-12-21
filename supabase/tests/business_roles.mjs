@@ -1,5 +1,6 @@
 ﻿import {PGlite} from '@electric-sql/pglite';import fs from 'node:fs';
 const db=new PGlite();await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated;`);
+await db.exec("create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;");
 for(const file of fs.readdirSync('supabase/migrations').sort())await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));await db.exec(fs.readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
 const uid='10000000-0000-4000-8000-000000000001',p='00000000-0000-4000-8000-000000000001',e='20000000-0000-4000-8000-000000000001';
 await db.exec(`insert into auth.users values('${uid}','manager@test.local');insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;select set_config('request.jwt.claim.sub','${uid}',false);`);
@@ -56,7 +57,13 @@ const booking=(await db.query('select public.create_rental_booking($1,$2,$3,$4,$
 await denied('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[pitch,resource,'متعارض','2026-12-21T18:30:00+02:00','2026-12-21T19:30:00+02:00','500','0']);
 await db.query('select public.cancel_rental_booking($1)',[booking]);
 await db.query('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[pitch,resource,'بديل','2026-12-21T18:00:00+02:00','2026-12-21T19:00:00+02:00','500','0']);n++;
-console.log(n+' final business checks including rentals passed');await db.close();
+console.log(n+' final business checks including rentals passed');const path=p+'/'+purchase+'/test.pdf';
+await db.exec('reset role');await db.query('insert into storage.objects(bucket_id,name) values($1,$2)',['erp-documents',path]);await db.exec('set role authenticated');
+const doc=(await db.query('select public.register_document($1,$2,$3,$4,$5) id',[p,purchase,path,'invoice.pdf','application/pdf'])).rows[0].id;n++;
+if(!(await db.query('select public.can_read_document($1) ok',[path])).rows[0].ok)throw Error('Document not readable');n++;
+await db.query('select public.remove_document($1)',[doc]);
+if((await db.query('select public.can_read_document($1) ok',[path])).rows[0].ok)throw Error('Removed document still readable');n++;
+console.log(n+' checks including document authorization passed');await db.close();
 
 
 
