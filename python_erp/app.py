@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 from inventory_page import inventory_page
+from journal_editor import edit_panel
 from attachments import attachments_panel
 from chat_system import chat_panel
 from settings_page import settings_page
@@ -79,6 +80,7 @@ if page=='قيود اليومية':
                 if st.form_submit_button('تنفيذ',disabled=not confirmed):
                     try:manage_entry(db,user['id'],selected['id'],action,description,selected['version']);st.rerun()
                     except (ValueError,PermissionError) as exc:st.error(str(exc))
+    edit_panel(db,user,entries)
     attachments_panel(db,user,entries)
 db.close()
 

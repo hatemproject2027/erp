@@ -85,3 +85,25 @@ def manage_entry(db,actor,entry_id,action,description=None,expected_version=None
             if action=='delete':db.execute("UPDATE journal_entries SET status='deleted',version=version+1 WHERE id=?",(entry_id,))
         after=db.execute('SELECT * FROM journal_entries WHERE id=?',(entry_id,)).fetchone()
         db.execute('INSERT INTO audit_log(actor,action,entity_id,before_data,after_data) VALUES(?,?,?,?,?)',(actor,action,entry_id,json.dumps(dict(entry)),json.dumps(dict(after))))
+
+def edit_draft_lines(db,actor,entry_id,version,entry_date,description,lines):
+    date.fromisoformat(entry_date)
+    if not description.strip() or len(lines)<2:raise ValueError('البيان وطرفا القيد مطلوبان')
+    values=[(int(l['account_id']),cents(l['debit']),cents(l['credit'])) for l in lines]
+    if any((d>0)==(c>0) for _,d,c in values) or sum(d-c for _,d,c in values):raise ValueError('القيد غير متزن')
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        entry=db.execute('SELECT * FROM journal_entries WHERE id=?',(entry_id,)).fetchone()
+        if not entry:raise ValueError('القيد غير موجود')
+        authorize(db,actor,entry['project_id'],'settings')
+        if entry['status']!='draft' or entry['version']!=version:raise ValueError('القيد ليس مسودة أو النسخة تغيرت')
+        lock=db.execute('SELECT lock_date FROM projects WHERE id=?',(entry['project_id'],)).fetchone()[0]
+        if lock and min(entry_date,entry['date'])<=lock:raise ValueError('الفترة مغلقة')
+        if db.execute('SELECT 1 FROM inventory_intents WHERE entry_id=?',(entry_id,)).fetchone():raise ValueError('عدّل حركة المخزون بإلغاء المسودة وإنشاء حركة جديدة لضمان اتساق الكمية والتكلفة')
+        for account,_,_ in values:
+            if not db.execute('SELECT id FROM accounts WHERE id=? AND level=4 AND active=1',(account,)).fetchone():raise ValueError('حساب غير صالح')
+        before=[dict(r) for r in db.execute('SELECT * FROM journal_lines WHERE entry_id=?',(entry_id,))]
+        db.execute('DELETE FROM journal_lines WHERE entry_id=?',(entry_id,))
+        db.executemany('INSERT INTO journal_lines(entry_id,account_id,debit_cents,credit_cents) VALUES(?,?,?,?)',[(entry_id,*v) for v in values])
+        db.execute('UPDATE journal_entries SET date=?,description=?,version=version+1 WHERE id=?',(entry_date,description.strip(),entry_id))
+        db.execute('INSERT INTO audit_log(actor,action,entity_id,before_data,after_data) VALUES(?,?,?,?,?)',(actor,'edit_lines',entry_id,json.dumps({'entry':dict(entry),'lines':before}),json.dumps({'date':entry_date,'description':description,'lines':lines})))
