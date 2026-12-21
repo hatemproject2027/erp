@@ -68,7 +68,13 @@ if((await db.query('select budget from public.project_configuration where id=$1'
 await denied('select public.save_journal($1,$2,$3,$4,$5::jsonb)',[p,'90000000-0000-4000-8000-000000000001','2026-12-21','Locked entry',lines]);
 await db.exec(`reset role;update public.headquarters_users set role='owner' where user_id='${uid}';set role authenticated;`);
 await denied('select public.configure_project($1,$2,$3,$4)',[p,'Denied','0',null]);
-console.log(n+' checks including project configuration passed');await db.close();
+console.log(n+' checks including project configuration passed');const summary=await db.query('select * from public.group_project_summary()');
+if(summary.rows.length!==5)throw Error('Owner group visibility');n++;
+if(summary.rows.find(r=>r.project_id===p).budget!=='123456.78')throw Error('Group budget precision');n++;
+await db.exec(`reset role;delete from public.headquarters_users;insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;`);
+await denied('select * from public.group_project_summary()',[]);
+console.log(n+' final checks including group summary passed');await db.close();
+
 
 
 
