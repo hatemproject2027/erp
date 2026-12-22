@@ -104,7 +104,14 @@ await denied('select public.journal_action($1,$2)',[payment2,'post']);
 await db.query('select public.save_invoice_payment($1,$2,$3,$4,$5,$6)',[payment3,invoice,'2027-01-02','40.25',oid('1710'),'Final receipt']);await db.query('select public.journal_action($1,$2)',[payment3,'post']);
 const paidInvoice=(await db.query('select outstanding,payment_status from public.invoice_balances where id=$1',[invoice])).rows[0];if(paidInvoice.outstanding!=='0.00'||paidInvoice.payment_status!=='paid')throw Error('Final settlement failed');n++;
 await denied('select public.journal_action($1,$2)',[invoice,'unpost']);
-console.log(n+' checks including invoice payments passed');await db.close();
+console.log(n+' checks including invoice payments passed');const agedBefore=await db.query('select * from public.invoice_aging($1,$2)',[openingProject,'2027-01-01']);
+if(agedBefore.rows.find(r=>r.invoice_id===invoice)?.outstanding!=='100.25')throw Error('Aging included future receipts');n++;
+const agedAfter=await db.query('select * from public.invoice_aging($1,$2)',[openingProject,'2027-02-01']);
+if(agedAfter.rows.some(r=>r.invoice_id===invoice))throw Error('Paid invoice remains in aging');n++;
+const statement=await db.query('select sum(debit::numeric-credit::numeric)::text balance from public.partner_statement($1,$2,$3)',[openingProject,partner,'2027-02-01']);
+if(statement.rows[0].balance!=='0.00')throw Error('Partner statement not reconciled');n++;
+console.log(n+' checks including historical-date aging passed');await db.close();
+
 
 
 
