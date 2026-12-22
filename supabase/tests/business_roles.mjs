@@ -96,7 +96,16 @@ await db.query('select public.create_invoice_draft($1,$2,$3,$4,$5,$6,$7,$8,$9,$1
 await db.query('select public.journal_action($1,$2)',[invoice,'post']);
 if((await db.query('select total from public.invoice_list where id=$1',[invoice])).rows[0].total!=='100.25')throw Error('Invoice total failed');n++;
 if((await db.query('select sum(debit-credit)::text diff from public.journal_lines where entry_id=$1',[invoice])).rows[0].diff!=='0.00')throw Error('Invoice imbalance');n++;
-console.log(n+' checks including invoices passed');await db.close();
+console.log(n+' checks including invoices passed');const payment1='80000000-0000-4000-8000-000000000001',payment2='80000000-0000-4000-8000-000000000002',payment3='80000000-0000-4000-8000-000000000003';
+for(const id of [payment1,payment2])await db.query('select public.save_invoice_payment($1,$2,$3,$4,$5,$6)',[id,invoice,'2027-01-02','60',oid('1710'),'Receipt']);
+await db.query('select public.journal_action($1,$2)',[payment1,'post']);
+if((await db.query('select outstanding from public.invoice_balances where id=$1',[invoice])).rows[0].outstanding!=='40.25')throw Error('Partial balance failed');n++;
+await denied('select public.journal_action($1,$2)',[payment2,'post']);
+await db.query('select public.save_invoice_payment($1,$2,$3,$4,$5,$6)',[payment3,invoice,'2027-01-02','40.25',oid('1710'),'Final receipt']);await db.query('select public.journal_action($1,$2)',[payment3,'post']);
+const paidInvoice=(await db.query('select outstanding,payment_status from public.invoice_balances where id=$1',[invoice])).rows[0];if(paidInvoice.outstanding!=='0.00'||paidInvoice.payment_status!=='paid')throw Error('Final settlement failed');n++;
+await denied('select public.journal_action($1,$2)',[invoice,'unpost']);
+console.log(n+' checks including invoice payments passed');await db.close();
+
 
 
 
