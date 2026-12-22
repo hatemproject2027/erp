@@ -89,7 +89,14 @@ if((await db.query('select * from public.warehouse_locations where warehouse_id=
 await denied('select public.create_warehouse($1,$2,$3)',[p,'WH01','مكرر']);
 await db.exec(`reset role;delete from public.headquarters_users;insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;`);
 await denied('select public.create_warehouse($1,$2,$3)',[p,'WH02','Denied']);
-console.log(n+' checks including warehouses passed');await db.close();
+console.log(n+' checks including warehouses passed');await db.exec(`reset role;delete from public.user_project_roles;insert into public.headquarters_users values('${uid}','finance');set role authenticated;`);
+const partner=(await db.query('select public.create_partner($1,$2,$3) id',[openingProject,'عميل خدمات','customer'])).rows[0].id;
+const invoice='70000000-0000-4000-8000-000000000001';
+await db.query('select public.create_invoice_draft($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[openingProject,invoice,partner,'sale','INV-001','2027-01-01','2027-01-31','100.25','0',oid('1610'),oid('4110'),null]);
+await db.query('select public.journal_action($1,$2)',[invoice,'post']);
+if((await db.query('select total from public.invoice_list where id=$1',[invoice])).rows[0].total!=='100.25')throw Error('Invoice total failed');n++;
+if((await db.query('select sum(debit-credit)::text diff from public.journal_lines where entry_id=$1',[invoice])).rows[0].diff!=='0.00')throw Error('Invoice imbalance');n++;
+console.log(n+' checks including invoices passed');await db.close();
 
 
 
