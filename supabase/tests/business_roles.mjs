@@ -83,7 +83,14 @@ await db.query('select public.journal_action($1,$2)',[openingId,'post']);
 const openingReport=await db.query('select * from public.report_lines_v2($1,$2)',[openingProject,'2026-12-31']);
 if(openingReport.rows.length!==2||!openingReport.rows.every(r=>r.is_opening))throw Error('Opening flag missing');n++;
 await denied('select public.save_opening_journal($1,$2,$3,$4,$5::jsonb)',[openingProject,'60000000-0000-4000-8000-000000000002','2026-01-01','Invalid revenue opening',JSON.stringify([{account_id:oid('1710'),debit:'100',credit:'0'},{account_id:oid('4110'),debit:'0',credit:'100'}])]);
-console.log(n+' checks including opening balances passed');await db.close();
+console.log(n+' checks including opening balances passed');const warehouse=(await db.query('select public.create_warehouse($1,$2,$3) id',[p,'WH01','المخزن الرئيسي'])).rows[0].id;n++;
+await db.query('select public.create_warehouse_location($1,$2)',[warehouse,'رف A']);
+if((await db.query('select * from public.warehouse_locations where warehouse_id=$1',[warehouse])).rows.length!==2)throw Error('Warehouse locations missing');n++;
+await denied('select public.create_warehouse($1,$2,$3)',[p,'WH01','مكرر']);
+await db.exec(`reset role;delete from public.headquarters_users;insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;`);
+await denied('select public.create_warehouse($1,$2,$3)',[p,'WH02','Denied']);
+console.log(n+' checks including warehouses passed');await db.close();
+
 
 
 
