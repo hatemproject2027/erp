@@ -114,7 +114,15 @@ console.log(n+' checks including historical-date aging passed');const chartAccou
 if(!(await db.query('select * from public.account_groups where project_id=$1 and code=$2',[openingProject,'171'])).rows.length)throw Error('Missing account tree ancestor');n++;
 await denied('select public.delete_chart_account($1)',[oid('1710')]);
 await db.query('select public.delete_chart_account($1)',[chartAccount]);n++;
-console.log(n+' checks including account tree passed');await db.close();
+console.log(n+' checks including account tree passed');const stoppedUser='10000000-0000-4000-8000-000000000099';
+await db.exec(`reset role;insert into auth.users values('${stoppedUser}','staff@test.local');insert into public.user_project_roles values('${stoppedUser}','${p}','manager');set role authenticated;`);
+await denied('select public.set_user_active($1,$2)',[uid,false]);
+await db.query('select public.set_user_active($1,$2)',[stoppedUser,false]);n++;
+await db.exec(`select set_config('request.jwt.claim.sub','${stoppedUser}',false)`);
+if((await db.query('select * from public.projects')).rows.length!==0)throw Error('Inactive user still reads projects');n++;
+await denied('select public.send_project_message($1,$2)',[p,'Disabled message']);
+console.log(n+' checks including user activation passed');await db.close();
+
 
 
 
