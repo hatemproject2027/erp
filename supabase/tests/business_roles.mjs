@@ -110,7 +110,12 @@ const agedAfter=await db.query('select * from public.invoice_aging($1,$2)',[open
 if(agedAfter.rows.some(r=>r.invoice_id===invoice))throw Error('Paid invoice remains in aging');n++;
 const statement=await db.query('select sum(debit::numeric-credit::numeric)::text balance from public.partner_statement($1,$2,$3)',[openingProject,partner,'2027-02-01']);
 if(statement.rows[0].balance!=='0.00')throw Error('Partner statement not reconciled');n++;
-console.log(n+' checks including historical-date aging passed');await db.close();
+console.log(n+' checks including historical-date aging passed');const chartAccount=(await db.query('select public.save_chart_account($1,$2,$3,$4) id',[openingProject,'1711','خزنة فرعية',true])).rows[0].id;n++;
+if(!(await db.query('select * from public.account_groups where project_id=$1 and code=$2',[openingProject,'171'])).rows.length)throw Error('Missing account tree ancestor');n++;
+await denied('select public.delete_chart_account($1)',[oid('1710')]);
+await db.query('select public.delete_chart_account($1)',[chartAccount]);n++;
+console.log(n+' checks including account tree passed');await db.close();
+
 
 
 
