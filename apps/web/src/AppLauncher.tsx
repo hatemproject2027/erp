@@ -1,5 +1,6 @@
 ﻿import {useState} from 'react';
 const apps:Record<string,{label:string;description:string;color:string;path:string}>={
+ 'إدارة الأتيليه':{label:'الأتيليه',description:'العملاء والقطع والحجوزات والتحصيل',color:'#aa6f93',path:'M9 3h6l-1 5 6 13H4L10 8 9 3 M9 12h6 M10 8h4'},
  'الرئيسية':{label:'لوحة القيادة',description:'الأرصدة وأداء المشروع',color:'#189e91',path:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'},
  'المركز الرئيسي':{label:'المركز الرئيسي',description:'متابعة المجموعة والمشروعات',color:'#7c5a92',path:'M3 21V9l9-6 9 6v12 M9 21v-7h6v7 M7 10h1 M16 10h1'},
  'قيود اليومية':{label:'المحاسبة',description:'القيود والترحيل والمستندات',color:'#567fbc',path:'M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h3 M8 18h3 M15 15v3'},
