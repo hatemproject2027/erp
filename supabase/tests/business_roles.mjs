@@ -137,7 +137,13 @@ console.log(n+' checks including Auth deletion retention passed');await db.exec(
 if(!(await db.query('select * from public.accounts a join public.projects p on p.id=a.project_id where p.code=$1 and a.code=$2',['development','1536'])).rows.length)throw Error('Missing development work-in-progress');n++;
 if((await db.query('select a.name from public.accounts a join public.projects p on p.id=a.project_id where p.code=$1 and a.code=$2',['football','4110'])).rows[0].name!=='إيرادات تشغيل وتأجير الملعب')throw Error('Pitch account not specialized');n++;
 if((await db.query('select name from public.accounts where project_id=$1 and code=$2',[p,'4110'])).rows[0].name!=='إيرادات النشاط')throw Error('Historical account was relabeled');n++;
-console.log(n+' checks including project chart specialization passed');await db.close();
+console.log(n+' checks including project chart specialization passed');const atelier='00000000-0000-4000-8000-000000000004';
+const atelierRows=(await db.query('select * from public.atelier_account_summary($1)',[atelier])).rows;
+if(!atelierRows.some(a=>a.code==='2395'&&a.category==='liability')||!atelierRows.some(a=>a.code==='1512'&&a.category==='asset'))throw Error('Atelier chart separation missing');n++;
+await denied('select * from public.atelier_account_summary($1)',[p]);
+if((await db.query('select * from public.accounts where project_id=$1 and code=$2',[pitch,'1615'])).rows.length)throw Error('Atelier-only account leaked into other projects');n++;
+console.log(n+' checks including atelier account model passed');await db.close();
+
 
 
 
