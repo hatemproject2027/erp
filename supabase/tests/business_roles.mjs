@@ -121,7 +121,14 @@ await db.query('select public.set_user_active($1,$2)',[stoppedUser,false]);n++;
 await db.exec(`select set_config('request.jwt.claim.sub','${stoppedUser}',false)`);
 if((await db.query('select * from public.projects')).rows.length!==0)throw Error('Inactive user still reads projects');n++;
 await denied('select public.send_project_message($1,$2)',[p,'Disabled message']);
-console.log(n+' checks including user activation passed');await db.close();
+console.log(n+' checks including user activation passed');await denied('select public.delete_erp_user($1)',[uid]);
+await db.exec(`select set_config('request.jwt.claim.sub','${uid}',false)`);
+await denied('select public.delete_erp_user($1)',[uid]);
+await db.query('select public.delete_erp_user($1)',[stoppedUser]);n++;
+if((await db.query('select * from public.admin_users_v2()')).rows.some(r=>r.id===stoppedUser))throw Error('Deleted user still listed');n++;
+if(!(await db.query('select * from public.audit_log where action=$1 and entity_id=$2',['delete_erp_user',stoppedUser])).rows.length)throw Error('Deletion audit missing');n++;
+console.log(n+' checks including user deletion passed');await db.close();
+
 
 
 
