@@ -1,7 +1,8 @@
 ﻿import {PGlite} from '@electric-sql/pglite';import fs from 'node:fs';
 const db=new PGlite();await db.exec(`create role service_role;create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated;`);
 await db.exec("create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;");
-for(const file of fs.readdirSync('supabase/migrations').sort())await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));await db.exec(fs.readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
+const chartUpgrades=['202612230022_expanded_chart.sql','202612230025_project_specific_chart.sql','202612230026_atelier_accounts.sql','202612230027_atelier_workflow.sql'];
+for(const file of fs.readdirSync('supabase/migrations').sort())if(!chartUpgrades.includes(file))await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));await db.exec(fs.readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
 const uid='10000000-0000-4000-8000-000000000001',p='00000000-0000-4000-8000-000000000001',e='20000000-0000-4000-8000-000000000001';
 await db.exec(`insert into auth.users values('${uid}','manager@test.local');insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;select set_config('request.jwt.claim.sub','${uid}',false);`);
 const a=(await db.query('select id from public.accounts where project_id=$1 limit 2',[p])).rows;const lines=JSON.stringify([{account_id:a[0].id,debit:'10',credit:'0'},{account_id:a[1].id,debit:'0',credit:'10'}]);let n=0;
@@ -134,6 +135,8 @@ await db.query('delete from auth.users where id=$1',[stoppedUser]);
 if((await db.query('select created_by from public.journal_entries where id=$1',[retained])).rows[0].created_by!==null)throw Error('History author not detached');n++;
 if((await db.query('select * from auth.users where id=$1',[stoppedUser])).rows.length)throw Error('Auth identity not deleted');n++;
 console.log(n+' checks including Auth deletion retention passed');await db.exec('reset role');
+// Exercise chart upgrades against seeded projects with historical journal activity.
+for(const file of chartUpgrades)await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));
 if(!(await db.query('select * from public.accounts a join public.projects p on p.id=a.project_id where p.code=$1 and a.code=$2',['development','1536'])).rows.length)throw Error('Missing development work-in-progress');n++;
 if((await db.query('select a.name from public.accounts a join public.projects p on p.id=a.project_id where p.code=$1 and a.code=$2',['football','4110'])).rows[0].name!=='إيرادات تشغيل وتأجير الملعب')throw Error('Pitch account not specialized');n++;
 if((await db.query('select name from public.accounts where project_id=$1 and code=$2',[p,'4110'])).rows[0].name!=='إيرادات النشاط')throw Error('Historical account was relabeled');n++;
@@ -142,7 +145,32 @@ const atelierRows=(await db.query('select * from public.atelier_account_summary(
 if(!atelierRows.some(a=>a.code==='2395'&&a.category==='liability')||!atelierRows.some(a=>a.code==='1512'&&a.category==='asset'))throw Error('Atelier chart separation missing');n++;
 await denied('select * from public.atelier_account_summary($1)',[p]);
 if((await db.query('select * from public.accounts where project_id=$1 and code=$2',[pitch,'1615'])).rows.length)throw Error('Atelier-only account leaked into other projects');n++;
-console.log(n+' checks including atelier account model passed');await db.close();
+console.log(n+' checks including atelier account model passed');
+await db.exec('set role authenticated');
+const garment=(await db.query('select public.create_inventory_item($1,$2,$3) id',[atelier,'فستان زفاف W01','قطعة'])).rows[0].id;
+const abook=async(start,end)=> (await db.query('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7) id',[atelier,garment,'عميلة أتيليه',start,end,'3000','500'])).rows[0].id;
+const ab1=await abook('2027-05-01T10:00:00+02:00','2027-05-02T10:00:00+02:00'),ab2=await abook('2027-05-03T10:00:00+02:00','2027-05-04T10:00:00+02:00');
+await db.query('select public.save_atelier_details($1,$2,$3,$4,$5)',[ab1,'01012345678','مقاس 40','فحص عند الاسترجاع','2027-04-29T10:00:00+02:00']);
+if((await db.query('select phone,stage from public.atelier_booking_board where id=$1',[ab1])).rows[0].phone!=='01012345678')throw Error('Missing atelier details');n++;
+await denied('select public.advance_atelier_booking($1,$2,$3)',[ab1,'reserved','completed']);
+await db.query('select public.advance_atelier_booking($1,$2,$3)',[ab1,'reserved','out']);n++;
+await denied('select public.advance_atelier_booking($1,$2,$3)',[ab1,'reserved','out']);
+await denied('select public.cancel_rental_booking($1)',[ab1]);
+await denied('select public.advance_atelier_booking($1,$2,$3)',[ab2,'reserved','out']);
+await db.query('select public.advance_atelier_booking($1,$2,$3)',[ab1,'out','returned']);
+await denied('select public.advance_atelier_booking($1,$2,$3)',[ab2,'reserved','out']);
+await db.query('select public.advance_atelier_booking($1,$2,$3)',[ab1,'returned','cleaning']);
+await denied('select public.advance_atelier_booking($1,$2,$3)',[ab2,'reserved','out']);
+await db.query('select public.advance_atelier_booking($1,$2,$3)',[ab1,'cleaning','completed']);
+await db.query('select public.advance_atelier_booking($1,$2,$3)',[ab2,'reserved','out']);n++;
+await denied('update public.atelier_booking_details set stage=$1 where booking_id=$2',['completed',ab2]);
+await denied('select public.advance_atelier_booking($1,$2,$3)',[booking,'reserved','out']);
+await db.exec(`reset role;update public.headquarters_users set role='owner' where user_id='${uid}';set role authenticated;`);
+await denied('select public.advance_atelier_booking($1,$2,$3)',[ab2,'out','returned']);
+await denied('select public.save_atelier_details($1,$2,$3,$4,$5)',[ab2,'','','',null]);
+await db.exec(`reset role;delete from public.headquarters_users where user_id='${uid}';insert into public.user_project_roles values('${uid}','${pitch}','manager');set role authenticated;`);
+if((await db.query('select * from public.atelier_booking_board')).rows.length)throw Error('Atelier data leaked across projects');n++;
+console.log(n+' checks including atelier workflow passed');await db.close();
 
 
 
