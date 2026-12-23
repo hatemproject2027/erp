@@ -1,7 +1,7 @@
 ﻿import {PGlite} from '@electric-sql/pglite';import fs from 'node:fs';
 const db=new PGlite();await db.exec(`create role service_role;create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated;`);
 await db.exec("create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;");
-const chartUpgrades=['202612230022_expanded_chart.sql','202612230025_project_specific_chart.sql','202612230026_atelier_accounts.sql','202612230027_atelier_workflow.sql'];
+const chartUpgrades=['202612230022_expanded_chart.sql','202612230025_project_specific_chart.sql','202612230026_atelier_accounts.sql','202612230027_atelier_workflow.sql','202612230028_atelier_catalog.sql'];
 for(const file of fs.readdirSync('supabase/migrations').sort())if(!chartUpgrades.includes(file))await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));await db.exec(fs.readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
 const uid='10000000-0000-4000-8000-000000000001',p='00000000-0000-4000-8000-000000000001',e='20000000-0000-4000-8000-000000000001';
 await db.exec(`insert into auth.users values('${uid}','manager@test.local');insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;select set_config('request.jwt.claim.sub','${uid}',false);`);
@@ -170,7 +170,34 @@ await denied('select public.advance_atelier_booking($1,$2,$3)',[ab2,'out','retur
 await denied('select public.save_atelier_details($1,$2,$3,$4,$5)',[ab2,'','','',null]);
 await db.exec(`reset role;delete from public.headquarters_users where user_id='${uid}';insert into public.user_project_roles values('${uid}','${pitch}','manager');set role authenticated;`);
 if((await db.query('select * from public.atelier_booking_board')).rows.length)throw Error('Atelier data leaked across projects');n++;
-console.log(n+' checks including atelier workflow passed');await db.close();
+console.log(n+' checks including atelier workflow passed');
+const modelData={code:'w001',name:'فستان زفاف أبيض',kind:'dress',purpose:'rental',size:'40',color:'أبيض',rental_price:'2500.50',sale_price:'0',active:true};
+await denied('select public.save_atelier_model($1,$2,$3::jsonb,$4)',[atelier,null,JSON.stringify(modelData),0]);
+await db.exec(`reset role;delete from public.user_project_roles where user_id='${uid}';insert into public.headquarters_users values('${uid}','finance');set role authenticated;`);
+const saveModel=async(id,data,version=0)=>(await db.query('select public.save_atelier_model($1,$2,$3::jsonb,$4) id',[atelier,id,JSON.stringify(data),version])).rows[0].id;
+const modelId=await saveModel(null,modelData);n++;
+const storedModel=(await db.query('select * from public.atelier_catalog_list where item_id=$1',[modelId])).rows[0];
+if(storedModel.code!=='W001'||storedModel.rental_price!=='2500.50'||storedModel.version!==1)throw Error('Model details did not roundtrip');n++;
+if((await db.query('select quantity from public.inventory_item_balances where id=$1',[modelId])).rows[0].quantity!=='0.000')throw Error('Catalog creation changed stock');n++;
+await denied('select public.save_atelier_model($1,$2,$3::jsonb,$4)',[atelier,null,JSON.stringify(modelData),0]);
+await denied('select public.save_atelier_model($1,$2,$3::jsonb,$4)',[atelier,modelId,JSON.stringify({...modelData,rental_price:'1.001'}),1]);
+await saveModel(modelId,{...modelData,color:'عاجي'},1);n++;
+await denied('select public.save_atelier_model($1,$2,$3::jsonb,$4)',[atelier,modelId,JSON.stringify(modelData),1]);
+await denied('select public.save_atelier_model($1,$2,$3::jsonb,$4)',[atelier,resource,JSON.stringify({...modelData,code:'OTHER'}),0]);
+await denied('select public.save_atelier_model($1,$2,$3::jsonb,$4)',[atelier,garment,JSON.stringify({...modelData,code:'LEGACY',purpose:'sale'}),0]);
+const modelBooking=async()=>(await db.query('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7) id',[atelier,modelId,'عميلة','2027-06-01T12:00:00+02:00','2027-06-02T12:00:00+02:00','2500.50','500'])).rows[0].id;
+await saveModel(modelId,{...modelData,active:false},2);n++;
+if((await db.query('select * from public.rental_resources where id=$1',[modelId])).rows.length)throw Error('Inactive model in booking selector');n++;
+await denied('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[atelier,modelId,'عميلة','2027-06-01T12:00:00+02:00','2027-06-02T12:00:00+02:00','2500.50','500']);
+await saveModel(modelId,{...modelData,purpose:'sale'},3);n++;
+if((await db.query('select * from public.rental_resources where id=$1',[modelId])).rows.length)throw Error('Sale model in booking selector');n++;
+await denied('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[atelier,modelId,'عميلة','2027-06-01T12:00:00+02:00','2027-06-02T12:00:00+02:00','2500.50','500']);
+await saveModel(modelId,modelData,4);await modelBooking();n++;
+await denied('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[atelier,modelId,'متعارضة','2027-06-01T13:00:00+02:00','2027-06-02T12:00:00+02:00','2500.50','0']);
+await denied('update public.atelier_catalog set active=false where item_id=$1',[modelId]);
+await db.exec(`reset role;delete from public.headquarters_users where user_id='${uid}';insert into public.user_project_roles values('${uid}','${pitch}','manager');set role authenticated;`);
+if((await db.query('select * from public.atelier_catalog_list')).rows.length)throw Error('Catalog leaked across projects');n++;
+console.log(n+' checks including atelier catalog passed');await db.close();
 
 
 
