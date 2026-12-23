@@ -133,7 +133,11 @@ await db.query('insert into public.journal_entries(id,project_id,date,descriptio
 await db.query('delete from auth.users where id=$1',[stoppedUser]);
 if((await db.query('select created_by from public.journal_entries where id=$1',[retained])).rows[0].created_by!==null)throw Error('History author not detached');n++;
 if((await db.query('select * from auth.users where id=$1',[stoppedUser])).rows.length)throw Error('Auth identity not deleted');n++;
-console.log(n+' checks including Auth deletion retention passed');await db.close();
+console.log(n+' checks including Auth deletion retention passed');await db.exec('reset role');
+if(!(await db.query('select * from public.accounts a join public.projects p on p.id=a.project_id where p.code=$1 and a.code=$2',['development','1536'])).rows.length)throw Error('Missing development work-in-progress');n++;
+if((await db.query('select a.name from public.accounts a join public.projects p on p.id=a.project_id where p.code=$1 and a.code=$2',['football','4110'])).rows[0].name!=='إيرادات تشغيل وتأجير الملعب')throw Error('Pitch account not specialized');n++;
+if((await db.query('select name from public.accounts where project_id=$1 and code=$2',[p,'4110'])).rows[0].name!=='إيرادات النشاط')throw Error('Historical account was relabeled');n++;
+console.log(n+' checks including project chart specialization passed');await db.close();
 
 
 
