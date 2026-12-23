@@ -1,7 +1,7 @@
 ﻿import {PGlite} from '@electric-sql/pglite';import fs from 'node:fs';
 const db=new PGlite();await db.exec(`create role service_role;create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated;`);
 await db.exec("create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;");
-const chartUpgrades=['202612230022_expanded_chart.sql','202612230025_project_specific_chart.sql','202612230026_atelier_accounts.sql','202612230027_atelier_workflow.sql','202612230028_atelier_catalog.sql','202612230029_atelier_photos.sql'];
+const chartUpgrades=['202612230022_expanded_chart.sql','202612230025_project_specific_chart.sql','202612230026_atelier_accounts.sql','202612230027_atelier_workflow.sql','202612230028_atelier_catalog.sql','202612230029_atelier_photos.sql','202612230030_project_account_links.sql'];
 for(const file of fs.readdirSync('supabase/migrations').sort())if(!chartUpgrades.includes(file))await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));await db.exec(fs.readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
 const uid='10000000-0000-4000-8000-000000000001',p='00000000-0000-4000-8000-000000000001',e='20000000-0000-4000-8000-000000000001';
 await db.exec(`insert into auth.users values('${uid}','manager@test.local');insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;select set_config('request.jwt.claim.sub','${uid}',false);`);
@@ -224,7 +224,48 @@ await denied('insert into storage.objects(bucket_id,name) values($1,$2)',['ateli
 await db.exec(`reset role;delete from public.headquarters_users where user_id='${uid}';insert into public.user_project_roles values('${uid}','${pitch}','manager');set role authenticated;`);
 if((await db.query('select * from public.atelier_photos')).rows.length)throw Error('Photos leaked across projects');n++;
 if((await db.query('select public.can_read_atelier_photo($1) allowed',[photoPath(1)])).rows[0].allowed)throw Error('Storage photo leaked across projects');n++;
-console.log(n+' checks including atelier photo authorization passed');await db.close();
+console.log(n+' checks including atelier photo authorization passed');
+await db.exec(`reset role;delete from public.user_project_roles where user_id='${uid}';insert into public.headquarters_users values('${uid}','finance');set role authenticated;`);
+const linked=(await db.query('select * from public.project_account_link_status')).rows;
+if(linked.some(r=>!r.ready)||new Set(linked.map(r=>r.project_id)).size!==5)throw Error('Incomplete project account defaults');n++;
+if(linked.find(r=>r.project_id===atelier&&r.role==='stock_revenue').code!=='4113')throw Error('Atelier sales linked to rental income');n++;
+if(linked.find(r=>r.project_id===openingProject&&r.role==='materials_issue').code!=='1531')throw Error('Development materials not linked to WIP');n++;
+const localAccounts=(await db.query('select id,code from public.accounts where project_id=$1',[p])).rows;const localAccount=code=>localAccounts.find(a=>a.code===code).id;
+const oldCost=linked.find(r=>r.project_id===p&&r.role==='stock_cost').account_id;
+const expenseAccount=(await db.query('select id from public.accounts where project_id=$1 and code=$2',[p,'5110'])).rows[0].id;
+const foreignAccount=(await db.query('select id from public.accounts where project_id=$1 and code=$2',[atelier,'5110'])).rows[0].id;
+await denied('select public.set_project_account_link($1,$2,$3,$4)',[p,'stock_cost',foreignAccount,oldCost]);
+await denied('select public.set_project_account_link($1,$2,$3,$4)',[p,'stock_cost',localAccount('1710'),oldCost]);
+await denied('select public.set_project_account_link($1,$2,$3,$4)',[p,'materials_issue',localAccount('1710'),null]);
+await denied('select public.set_project_account_link($1,$2,$3,$4)',[p,'cash',localAccount('1610'),localAccount('1710')]);
+await db.query('select public.set_project_account_link($1,$2,$3,$4)',[p,'stock_cost',expenseAccount,oldCost]);n++;
+await denied('select public.set_project_account_link($1,$2,$3,$4)',[p,'stock_cost',oldCost,oldCost]);
+const mappedItem=(await db.query('select public.create_inventory_item($1,$2,$3) id',[p,'Mapped unit','unit'])).rows[0].id;
+const mappedPurchase='98000000-0000-4000-8000-000000000001',mappedSale='98000000-0000-4000-8000-000000000002';
+const stockId=linked.find(r=>r.project_id===p&&r.role==='stock').account_id;
+await db.query('select public.save_inventory_priced($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[p,mappedPurchase,mappedItem,'purchase','2','100','2028-01-01','Mapped purchase',stockId,localAccount('1710'),null]);
+await db.query('select public.journal_action($1,$2)',[mappedPurchase,'post']);
+await db.query('select public.save_inventory_priced($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[p,mappedSale,mappedItem,'sale','1','150','2028-01-02','Mapped sale',stockId,localAccount('1710'),localAccount('4110')]);
+if(!(await db.query('select * from public.journal_lines where entry_id=$1 and account_id=$2 and debit=100',[mappedSale,expenseAccount])).rows.length)throw Error('Sale did not use mapped cost account');n++;
+await db.query('select public.journal_action($1,$2)',[mappedSale,'post']);n++;
+if((await db.query('select quantity from public.inventory_item_balances where id=$1',[mappedItem])).rows[0].quantity!=='1.000')throw Error('Mapped sale stock mismatch');n++;
+await denied('update public.project_account_links set account_id=$1 where project_id=$2 and role=$3',[oldCost,p,'stock_cost']);
+await db.exec('reset role');
+const mappedBank=(await db.query('insert into public.accounts(project_id,code,name,category) values($1,$2,$3,$4) returning id',[p,'1751','Additional bank','asset'])).rows[0].id;
+await db.exec('set role authenticated');
+await db.query('select public.set_project_account_link($1,$2,$3,$4)',[p,'bank',mappedBank,localAccount('1720')]);
+const mappedCustomer=(await db.query('select public.create_partner($1,$2,$3) id',[p,'Mapped customer','customer'])).rows[0].id;
+const mappedInvoice='98000000-0000-4000-8000-000000000003',mappedPayment='98000000-0000-4000-8000-000000000004';
+await db.query('select public.create_invoice_draft($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[p,mappedInvoice,mappedCustomer,'sale','MAP-001','2028-02-01','2028-02-10','50','0',localAccount('1614'),localAccount('4110'),null]);
+await db.query('select public.journal_action($1,$2)',[mappedInvoice,'post']);
+await db.query('select public.save_invoice_payment($1,$2,$3,$4,$5,$6)',[mappedPayment,mappedInvoice,'2028-02-02','30',mappedBank,'Mapped bank receipt']);
+await db.query('select public.journal_action($1,$2)',[mappedPayment,'post']);
+if((await db.query('select outstanding from public.invoice_balances where id=$1',[mappedInvoice])).rows[0].outstanding!=='20.00')throw Error('Mapped bank payment not settled');n++;
+await db.exec(`reset role;update public.headquarters_users set role='owner' where user_id='${uid}';set role authenticated;`);
+await denied('select public.set_project_account_link($1,$2,$3,$4)',[p,'stock_cost',oldCost,expenseAccount]);
+await db.exec(`reset role;delete from public.headquarters_users where user_id='${uid}';insert into public.user_project_roles values('${uid}','${pitch}','manager');set role authenticated;`);
+if((await db.query('select * from public.project_account_link_status')).rows.some(r=>r.project_id!==pitch))throw Error('Account links leaked across projects');n++;
+console.log(n+' checks including project accounting links passed');await db.close();
 
 
 
