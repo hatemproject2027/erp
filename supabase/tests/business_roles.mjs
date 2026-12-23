@@ -1,5 +1,5 @@
 ﻿import {PGlite} from '@electric-sql/pglite';import fs from 'node:fs';
-const db=new PGlite();await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated;`);
+const db=new PGlite();await db.exec(`create role service_role;create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated;`);
 await db.exec("create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;");
 for(const file of fs.readdirSync('supabase/migrations').sort())await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));await db.exec(fs.readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
 const uid='10000000-0000-4000-8000-000000000001',p='00000000-0000-4000-8000-000000000001',e='20000000-0000-4000-8000-000000000001';
@@ -127,7 +127,14 @@ await denied('select public.delete_erp_user($1)',[uid]);
 await db.query('select public.delete_erp_user($1)',[stoppedUser]);n++;
 if((await db.query('select * from public.admin_users_v2()')).rows.some(r=>r.id===stoppedUser))throw Error('Deleted user still listed');n++;
 if(!(await db.query('select * from public.audit_log where action=$1 and entity_id=$2',['delete_erp_user',stoppedUser])).rows.length)throw Error('Deletion audit missing');n++;
-console.log(n+' checks including user deletion passed');await db.close();
+console.log(n+' checks including user deletion passed');await db.exec('reset role');
+const retained='99000000-0000-4000-8000-000000000001';
+await db.query('insert into public.journal_entries(id,project_id,date,description,created_by) values($1,$2,$3,$4,$5)',[retained,p,'2027-01-01','Retained history',stoppedUser]);
+await db.query('delete from auth.users where id=$1',[stoppedUser]);
+if((await db.query('select created_by from public.journal_entries where id=$1',[retained])).rows[0].created_by!==null)throw Error('History author not detached');n++;
+if((await db.query('select * from auth.users where id=$1',[stoppedUser])).rows.length)throw Error('Auth identity not deleted');n++;
+console.log(n+' checks including Auth deletion retention passed');await db.close();
+
 
 
 
