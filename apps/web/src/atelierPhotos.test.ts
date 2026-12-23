@@ -1,0 +1,11 @@
+import {describe,it,expect,vi} from 'vitest';
+import type {SupabaseClient} from '@supabase/supabase-js';
+import {uploadAtelierPhotos} from './atelierPhotoUpload';
+const png=()=>new File([new Uint8Array([137,80,78,71,13,10,26,10])],'dress.png',{type:'image/png'});
+function mock(){const upload=vi.fn().mockResolvedValue({error:null}),remove=vi.fn().mockResolvedValue({error:null}),rpc=vi.fn().mockResolvedValue({error:null});return {upload,remove,rpc,client:{storage:{from:()=>({upload,remove})},rpc} as unknown as SupabaseClient}}
+describe('atelier photo upload',()=>{
+ it('rejects nonimages before reaching Storage',async()=>{const m=mock();const r=await uploadAtelierPhotos(m.client,'project','item',[new File(['%PDF-1'],'fake.png',{type:'image/png'})]);expect(r.completed).toBe(0);expect(r.error).toBeTruthy();expect(m.upload).not.toHaveBeenCalled();expect(m.rpc).not.toHaveBeenCalled()});
+ it('registers an image against its piece without replacing stored files',async()=>{const m=mock();const r=await uploadAtelierPhotos(m.client,'project','item',[png()]);expect(r).toEqual({completed:1,error:null});expect(m.upload).toHaveBeenCalledWith(expect.stringMatching(/^project\/item\/.+\.png$/),expect.any(File),{contentType:'image/png',upsert:false});expect(m.rpc).toHaveBeenCalledWith('register_atelier_photo',expect.objectContaining({p_project:'project',p_item:'item',p_type:'image/png'}));expect(m.remove).not.toHaveBeenCalled()});
+ it('keeps earlier registered images and cleans only a failed registration',async()=>{const m=mock();m.rpc.mockResolvedValueOnce({error:null}).mockResolvedValueOnce({error:{message:'Registration failed'}});const r=await uploadAtelierPhotos(m.client,'project','item',[png(),png()]);expect(r.completed).toBe(1);expect(r.error).toContain('Registration failed');expect(m.remove).toHaveBeenCalledExactlyOnceWith([m.upload.mock.calls[1][0]]);expect(m.upload.mock.calls[0][0]).not.toBe(m.upload.mock.calls[1][0])});
+ it('does not delete a path after a failed upload',async()=>{const m=mock();m.upload.mockResolvedValue({error:{message:'Upload denied'}});const r=await uploadAtelierPhotos(m.client,'project','item',[png()]);expect(r.error).toContain('Upload denied');expect(m.remove).not.toHaveBeenCalled();expect(m.rpc).not.toHaveBeenCalled()});
+});

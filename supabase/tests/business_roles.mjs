@@ -1,7 +1,7 @@
 ﻿import {PGlite} from '@electric-sql/pglite';import fs from 'node:fs';
 const db=new PGlite();await db.exec(`create role service_role;create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated;`);
 await db.exec("create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;");
-const chartUpgrades=['202612230022_expanded_chart.sql','202612230025_project_specific_chart.sql','202612230026_atelier_accounts.sql','202612230027_atelier_workflow.sql','202612230028_atelier_catalog.sql'];
+const chartUpgrades=['202612230022_expanded_chart.sql','202612230025_project_specific_chart.sql','202612230026_atelier_accounts.sql','202612230027_atelier_workflow.sql','202612230028_atelier_catalog.sql','202612230029_atelier_photos.sql'];
 for(const file of fs.readdirSync('supabase/migrations').sort())if(!chartUpgrades.includes(file))await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8').replace(/^\uFEFF/,''));await db.exec(fs.readFileSync('supabase/seed.sql','utf8').replace(/^\uFEFF/,''));
 const uid='10000000-0000-4000-8000-000000000001',p='00000000-0000-4000-8000-000000000001',e='20000000-0000-4000-8000-000000000001';
 await db.exec(`insert into auth.users values('${uid}','manager@test.local');insert into public.user_project_roles values('${uid}','${p}','manager');set role authenticated;select set_config('request.jwt.claim.sub','${uid}',false);`);
@@ -197,7 +197,34 @@ await denied('select public.create_rental_booking($1,$2,$3,$4,$5,$6,$7)',[atelie
 await denied('update public.atelier_catalog set active=false where item_id=$1',[modelId]);
 await db.exec(`reset role;delete from public.headquarters_users where user_id='${uid}';insert into public.user_project_roles values('${uid}','${pitch}','manager');set role authenticated;`);
 if((await db.query('select * from public.atelier_catalog_list')).rows.length)throw Error('Catalog leaked across projects');n++;
-console.log(n+' checks including atelier catalog passed');await db.close();
+console.log(n+' checks including atelier catalog passed');
+const photoPath=i=>`${atelier}/${modelId}/90000000-0000-4000-8000-${String(i).padStart(12,'0')}.png`;
+await denied('select public.register_atelier_photo($1,$2,$3,$4,$5)',[atelier,modelId,photoPath(1),'dress.png','image/png']);
+await db.exec(`reset role;grant usage on schema storage to authenticated;grant select,insert,delete on storage.objects to authenticated;delete from public.user_project_roles where user_id='${uid}';insert into public.headquarters_users values('${uid}','finance');set role authenticated;`);
+if((await db.query('select public.can_manage_atelier_photo($1) allowed',['bad/path'])).rows[0].allowed)throw Error('Malformed image path accepted');n++;
+await denied('select public.register_atelier_photo($1,$2,$3,$4,$5)',[atelier,modelId,photoPath(1),'dress.png','image/png']);
+await db.query('insert into storage.objects(bucket_id,name) values($1,$2)',['atelier-photos',photoPath(1)]);n++;
+const firstPhoto=(await db.query('select public.register_atelier_photo($1,$2,$3,$4,$5) id',[atelier,modelId,photoPath(1),'dress.png','image/png'])).rows[0].id;n++;
+if((await db.query('select cover_path from public.atelier_catalog_list where item_id=$1',[modelId])).rows[0].cover_path!==photoPath(1))throw Error('First image not cover');n++;
+if(!(await db.query('select public.can_read_atelier_photo($1) allowed',[photoPath(1)])).rows[0].allowed)throw Error('Registered photo unreadable');n++;
+if((await db.query('delete from storage.objects where bucket_id=$1 and name=$2 returning id',['atelier-photos',photoPath(1)])).rows.length)throw Error('Registered image physically deleted');n++;
+const imageIds=[firstPhoto];for(let i=2;i<=8;i++){await db.query('insert into storage.objects(bucket_id,name) values($1,$2)',['atelier-photos',photoPath(i)]);imageIds.push((await db.query('select public.register_atelier_photo($1,$2,$3,$4,$5) id',[atelier,modelId,photoPath(i),'dress.png','image/png'])).rows[0].id)}
+await db.query('insert into storage.objects(bucket_id,name) values($1,$2)',['atelier-photos',photoPath(9)]);
+await denied('select public.register_atelier_photo($1,$2,$3,$4,$5)',[atelier,modelId,photoPath(9),'dress.png','image/png']);
+if((await db.query('delete from storage.objects where bucket_id=$1 and name=$2 returning id',['atelier-photos',photoPath(9)])).rows.length!==1)throw Error('Failed upload cannot be cleaned');n++;
+await db.query('select public.change_atelier_photo($1,$2)',[imageIds[1],'cover']);
+if((await db.query('select cover_path from public.atelier_catalog_list where item_id=$1',[modelId])).rows[0].cover_path!==photoPath(2))throw Error('Cover switch failed');n++;
+await db.query('select public.change_atelier_photo($1,$2)',[imageIds[1],'remove']);
+if((await db.query('select public.can_read_atelier_photo($1) allowed',[photoPath(2)])).rows[0].allowed)throw Error('Removed photo still readable');n++;
+if((await db.query('select * from public.atelier_photos where item_id=$1 and is_cover',[modelId])).rows.length!==1)throw Error('Missing replacement cover');n++;
+await db.exec(`reset role;update public.headquarters_users set role='owner' where user_id='${uid}';set role authenticated;`);
+if(!(await db.query('select public.can_read_atelier_photo($1) allowed',[photoPath(1)])).rows[0].allowed)throw Error('Owner cannot view photo');n++;
+await denied('select public.change_atelier_photo($1,$2)',[firstPhoto,'remove']);
+await denied('insert into storage.objects(bucket_id,name) values($1,$2)',['atelier-photos',photoPath(10)]);
+await db.exec(`reset role;delete from public.headquarters_users where user_id='${uid}';insert into public.user_project_roles values('${uid}','${pitch}','manager');set role authenticated;`);
+if((await db.query('select * from public.atelier_photos')).rows.length)throw Error('Photos leaked across projects');n++;
+if((await db.query('select public.can_read_atelier_photo($1) allowed',[photoPath(1)])).rows[0].allowed)throw Error('Storage photo leaked across projects');n++;
+console.log(n+' checks including atelier photo authorization passed');await db.close();
 
 
 
